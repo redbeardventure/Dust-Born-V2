@@ -53,9 +53,8 @@ func _draw() -> void:
 	var fade := clampf((LIFE - _t) / 0.5, 0.0, 1.0)  # everything fades over the last half second
 	var ring_k := clampf(_t / RING_TIME, 0.0, 1.0)
 	var r := radius * (1.0 - pow(1.0 - ring_k, 2.0))  # ease out
-	# Shout rings: a bright leading ring and two trailing echoes, plus the full yell circle.
-	draw_arc(_origin, radius, 0.0, TAU, 96, Color(COL, 0.35 * fade), 2.0)
-	draw_circle(_origin, r, Color(COL, 0.08 * fade * (1.0 - ring_k * 0.5)))
+	# Shout rings: a bright leading ring and two trailing echoes. The full yell circle (outline and
+	# fill showing the yell's reach) is hidden.
 	for k in 3:
 		var rr := r - float(k) * 28.0
 		if rr > 4.0:

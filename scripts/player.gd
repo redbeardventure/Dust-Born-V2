@@ -65,6 +65,8 @@ func collect_loot(kind: String) -> void:
 			add_gold(randi_range(5, 25))
 		"key":
 			keys += 1
+		"food":
+			add_food()
 		"none":
 			pass
 		_:
@@ -87,6 +89,27 @@ func pick_up_weapon(key: String) -> void:
 	weapon_picked.emit(key)
 
 
+## Food carried; the Eat button heals EAT_HEAL hp per piece.
+var food := 0
+const EAT_HEAL := 25
+
+
+func add_food() -> void:
+	food += 1
+	notice.emit("Picked up food")
+
+
+## Eats one piece of food: heals EAT_HEAL hp (up to the maximum). False if it could not.
+func eat() -> bool:
+	if food <= 0 or hp <= 0 or hp >= MAX_HP:
+		return false
+	food -= 1
+	hp = mini(hp + EAT_HEAL, MAX_HP)
+	health_changed.emit(hp, MAX_HP)
+	notice.emit("Ate food: +%d HP" % EAT_HEAL)
+	return true
+
+
 func add_key() -> void:
 	keys += 1
 	notice.emit("Picked up a key")
@@ -104,6 +127,13 @@ signal xp_changed(total: int, added: int)
 var xp := 0
 ## Weapon upgrades bought with XP (see weapon_upgrades.gd): weapon key -> {stat -> level}.
 var upgrades := {}
+## Mods fitted in each weapon's mod boxes (see weapon_mods.gd): weapon key -> Array of mod ids ("" = empty box).
+var mods := {}
+
+
+## Range multiplier from the current weapon's mods (Longer Range).
+func mod_range_mul() -> float:
+	return WeaponMods.range_mul(WeaponMods.active(mods, weapon))
 
 
 func add_xp(n: int) -> void:
@@ -375,6 +405,7 @@ func _physics_process(delta: float) -> void:
 		_hurt_flash = maxf(_hurt_flash - delta, 0.0)
 		queue_redraw()
 	_update_target()
+	_update_auto_target()
 	_update_pending_target()
 	_update_punch_chase()
 	_update_hold_move(delta)
@@ -614,6 +645,32 @@ func _nearest_free(c: Vector2i) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
+## Walking route (world points, smoothed) from `from` to `to` on the player's path-finding grid.
+## Used by NPCs chasing the player or heading back to their patrol area. Empty when there is no
+## grid yet or no route.
+func nav_path(from: Vector2, to: Vector2) -> PackedVector2Array:
+	if _grid == null:
+		return PackedVector2Array()
+	var start := _nearest_free(_cell(from))
+	var goal := _nearest_free(_cell(to))
+	if start.x < 0 or goal.x < 0:
+		return PackedVector2Array()
+	var pts := _grid.get_point_path(start, goal)
+	if pts.size() < 2:
+		return PackedVector2Array([to])
+	pts.remove_at(0)  # the cell it is standing in
+	if _cell(to) == goal:
+		pts[pts.size() - 1] = to
+	return _smooth_path(from, pts)
+
+
+var _clicked_off: Node2D = null  # target the last click cleared (see the double-click shot below)
+var _clicked_off_msec := 0
+## NPC / animal just untargeted by clicking it: ShotPreview hides its hover aim cone until the
+## cursor leaves it, so the untarget is visible straight away.
+var hover_block: Node2D = null
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _grid == null:
 		return
@@ -633,6 +690,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.double_click and Weapons.is_ranged(weapon):
 			# Double-click with a gun: shoot at the NPC / barrel / crate clicked, else at the spot.
 			var mark: Node2D = npc if npc != null else _container_at(mp)
+			if mark != null and mark == _clicked_off and Time.get_ticks_msec() - _clicked_off_msec < 600:
+				# Second click of a quick re-click on the target the first click just cleared: stay
+				# untargeted (don't re-lock and shoot).
+				_clicked_off = null
+				get_viewport().set_input_as_handled()
+				return
 			var aim_at := mp
 			if mark != null:
 				if mark != target:
@@ -672,7 +735,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			npc = _container_at(mp)  # barrels and crates are targets too, not walk-to selections
 		var opening: Node2D = _opening_at(mp) if npc == null else null
 		if npc != null:
-			set_target(null if npc == target else npc)
+			if npc == target:
+				_clicked_off = npc
+				_clicked_off_msec = Time.get_ticks_msec()
+				hover_block = npc
+				clear_target_by_hand()
+			else:
+				set_target(npc)
 		elif opening != null:
 			# Doors / windows use their own selection (separate from the NPC target): walk up to it.
 			if opening == interact:
@@ -689,7 +758,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_TAB:
 				cycle_target()
 			KEY_X:
-				set_target(null)
+				clear_target_by_hand()
 			_:
 				return
 		get_viewport().set_input_as_handled()
@@ -1306,7 +1375,7 @@ func _draw_arms(under: bool) -> void:
 
 ## Gun in hand (shown and ready). Holstered while exploring; drawn when a fight starts, when a
 ## target is picked, or when you fire. Put away again once combat ends and nothing is targeted.
-var weapon_drawn := true  # the revolver is always in hand for now (see holster())
+var weapon_drawn := false  # holstered until a target is picked, a fight starts or you fire
 const DRAW_TIME := 0.3  # seconds before the first shot after pulling the gun out
 const HOLSTER_AFTER := 4.0  # with no target and no fight, the gun goes away this long after the last shot
 
@@ -1322,7 +1391,6 @@ func draw_weapon() -> void:
 
 
 func holster() -> void:
-	return  # disabled for now: the revolver stays in hand
 	if not weapon_drawn:
 		return
 	weapon_drawn = false
@@ -2103,7 +2171,54 @@ func _update_pending_target() -> void:
 
 ## How far away `n` may be and still be (or stay) the target: 6 tiles for NPCs.
 func _target_range(n: Node) -> float:
-	return NPC_TARGET_RANGE if n.is_in_group("npcs") else TARGET_RANGE
+	# Long guns auto-target past 6 tiles (see auto_target_range), so such a target isn't dropped.
+	return maxf(NPC_TARGET_RANGE, auto_target_range()) if n.is_in_group("npcs") else TARGET_RANGE
+
+
+# ---------------------------------------------------------------- auto target
+
+## Hostiles closer than this are targeted by themselves: the equipped weapon's range plus one tile
+## (fists: punch reach plus one tile).
+func auto_target_range() -> float:
+	var reach := float(Weapons.RANGED[weapon]["range"]) * mod_range_mul() if Weapons.is_ranged(weapon) else PUNCH_REACH
+	return reach + Weapons.TILE
+
+## Hostiles the player untargeted by hand while they were in auto range: left alone until they
+## step back out of it, so clearing a target sticks.
+var _auto_skip: Array = []
+
+
+## With nothing targeted, locks onto the closest living hostile NPC / animal inside auto range.
+func _update_auto_target() -> void:
+	if hp <= 0:
+		return
+	var reach := auto_target_range()
+	for n in _auto_skip.duplicate():
+		if not is_instance_valid(n) or global_position.distance_to((n as Node2D).global_position) > reach:
+			_auto_skip.erase(n)
+	if is_instance_valid(target) or _pending_target != null:
+		return
+	var best: Node2D = null
+	var best_d := reach
+	for n in get_tree().get_nodes_in_group("npcs"):
+		var npc := n as Node2D
+		if npc == null or not is_instance_valid(npc) or npc.is_queued_for_deletion() \
+				or int(npc.get("hp")) <= 0 or npc.get("disposition") != "hostile" or _auto_skip.has(npc):
+			continue
+		var d := global_position.distance_to(npc.global_position)
+		if d <= best_d:
+			best_d = d
+			best = npc
+	if best != null:
+		set_target(best)
+
+
+## Clearing the target by hand (Untarget button, X, clicking it again): don't auto-target it again
+## while it stays in range.
+func clear_target_by_hand() -> void:
+	if is_instance_valid(target) and target.is_in_group("npcs") and not _auto_skip.has(target):
+		_auto_skip.append(target)
+	set_target(null)
 
 
 func _npc_at(p: Vector2) -> Node2D:
@@ -2141,7 +2256,7 @@ func _draw_reticle() -> void:
 	if is_instance_valid(target) and weapon == "none":
 		col = Color(0.3, 1.0, 0.35) if in_punch_reach(target) else Color(1.0, 0.25, 0.2)  # fists: in reach or not
 	elif is_instance_valid(target) and Weapons.is_ranged(weapon):
-		col = Weapons.range_color(weapon, global_position.distance_to(target.global_position), AIM_RANGE if aimed else 1.0)
+		col = Weapons.range_color(weapon, global_position.distance_to(target.global_position), (AIM_RANGE if aimed else 1.0) * mod_range_mul())
 	var t := Time.get_ticks_msec() / 1000.0
 	var base_r := 16.0
 	if is_instance_valid(target) and target.has_method("_radius"):  # barrels / crates: fit around the prop

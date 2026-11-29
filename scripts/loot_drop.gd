@@ -41,14 +41,14 @@ func _process(delta: float) -> void:
 		_collected += delta
 		if _collected >= COLLECT_TIME:
 			queue_free()
-	elif kind == "gold" or kind == "key":
+	elif kind == "gold" or kind == "key" or kind == "food":
 		var p := get_tree().get_first_node_in_group("player") as Node2D
-		var method := "add_gold" if kind == "gold" else "add_key"
+		var method := "add_gold" if kind == "gold" else ("add_key" if kind == "key" else "add_food")
 		if p != null and p.has_method(method) and p.global_position.distance_to(global_position) < PICKUP_RANGE:
 			if kind == "gold":
 				p.call("add_gold", amount)
 			else:
-				p.call("add_key")
+				p.call(method)
 			_collected = 0.0
 			remove_from_group("loot")
 			for ch in get_children():
@@ -64,8 +64,8 @@ func _draw() -> void:
 		var a := 1.0 - k
 		var up := Vector2(0, -10.0 - 22.0 * k)
 		var font := ThemeDB.fallback_font
-		if kind == "key":
-			draw_string(font, up + Vector2(-60, 0), "Key", HORIZONTAL_ALIGNMENT_CENTER, 120, 15, Color(1.0, 0.86, 0.3, a))
+		if kind == "key" or kind == "food":
+			draw_string(font, up + Vector2(-60, 0), "Key" if kind == "key" else "Food", HORIZONTAL_ALIGNMENT_CENTER, 120, 15, Color(1.0, 0.86, 0.3, a))
 			return
 		draw_string(font, up + Vector2(-60, 0), "+%d" % amount, HORIZONTAL_ALIGNMENT_CENTER, 120, 15, Color(1.0, 0.86, 0.3, a))
 		draw_circle(up + Vector2(-18, -5), 4.0 * a, Color(0.91, 0.72, 0.19, a))

@@ -170,6 +170,10 @@ func _update_door_buttons(door: OpeningNode) -> void:
 	var crate_ready := crate != null and not crate.opened
 	door_buttons["Open"].visible = near_closed or crate_ready
 	door_buttons["Kick"].visible = near_closed and door.kind == "door" and _can_enter(door)
+	var eat_btn: Button = door_buttons["Eat"]
+	eat_btn.visible = player.food > 0
+	eat_btn.text = "Eat\nx%d" % player.food
+	eat_btn.disabled = player.hp >= Player.MAX_HP or (player.turn_mode and not player.my_turn)
 
 
 ## The chest, crate or barrel the Open button acts on: the targeted one if the player is next to
@@ -530,8 +534,14 @@ func _ambush_from_kick(door: OpeningNode) -> void:
 			if npc != null and npc.hp > 0 and npc.disposition == "hostile" and not surprised.has(npc) \
 					and Geometry2D.is_point_in_polygon(npc.global_position, pts):
 				surprised.append(npc)
-	if not surprised.is_empty():
+	if surprised.is_empty():
+		return
+	if Combat.turn_based:
 		combat.start_ambush(surprised)
+	else:
+		for npc in surprised:
+			if not npc is AnimalNode:
+				(npc as NpcNode).daze()  # real-time: stunned for 2 seconds
 
 
 ## True when `p` is inside the roof outline or within a door's thickness of its edge.
@@ -965,7 +975,7 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 	_action_panel = panel
 	# Open / Kick / Close: round buttons fanned out to the left of the Shoot circle.
 	# [label, kick?, only, angle in degrees (0 = right, 90 = down)]
-	var defs := [["Open", false, "open", 210.0], ["Kick", true, "", 165.0]]
+	var defs := [["Open", false, "open", 210.0], ["Kick", true, "", 165.0], ["Eat", false, "", 235.0, 160.0]]
 	var shoot_c := Vector2(-(STICK_MARGIN_X + 80.0), -(STICK_MARGIN_Y + 80.0))  # Shoot circle centre, from the bottom-right corner
 	for d in defs:
 		var b := Button.new()
@@ -975,10 +985,15 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 		for st in ["normal", "hover", "pressed", "disabled"]:
 			var fill := Color(0.18, 0.14, 0.08, 0.7) if st != "pressed" else Color(0.5, 0.38, 0.15, 0.85)
 			b.add_theme_stylebox_override(st, _round_style(fill, DOOR_BTN / 2.0, Color(0.9, 0.78, 0.4, 0.85)))
-		b.pressed.connect(_use_door.bind(d[1], d[2]))
-		b.visible = false  # shown by _update_door_buttons() when a matching door is near
+		if d[0] == "Eat":
+			b.pressed.connect(func() -> void: player.eat())
+			b.tooltip_text = "Eat food: heal 25 HP"
+		else:
+			b.pressed.connect(_use_door.bind(d[1], d[2]))
+		b.visible = false  # shown by _update_door_buttons() when a matching door is near (Eat: when carrying food)
 		layer.add_child(b)
-		var centre: Vector2 = shoot_c + Vector2.from_angle(deg_to_rad(float(d[3]))) * (70.0 + DOOR_BTN * 0.5 + 8.0)
+		var ring: float = float(d[4]) if d.size() > 4 else 70.0 + DOOR_BTN * 0.5 + 8.0
+		var centre: Vector2 = shoot_c + Vector2.from_angle(deg_to_rad(float(d[3]))) * ring
 		b.anchor_left = 1.0
 		b.anchor_right = 1.0
 		b.anchor_top = 1.0
@@ -1096,7 +1111,7 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 	untarget_btn.custom_minimum_size = Vector2(90, 40)
 	untarget_btn.pressed.connect(func() -> void:
 		player.fire_held = false
-		player.set_target(null)
+		player.clear_target_by_hand()
 		player.set_interact(null))
 	_top_col.add_child(untarget_btn)
 	# Auto reload (toggle): tops the magazine up by itself shortly after you stop firing.
@@ -1301,6 +1316,17 @@ func _build_hat_picker(layer: CanvasLayer) -> void:
 			player.set_head(i)
 			portrait.queue_redraw())
 		row.add_child(b)
+	# Turn Based: on = fights switch to turn-based combat; off = everyone fights in real time.
+	var turn_switch := CheckButton.new()
+	turn_switch.text = "Turn Based"
+	turn_switch.focus_mode = Control.FOCUS_NONE
+	turn_switch.button_pressed = Combat.turn_based
+	turn_switch.tooltip_text = "On: fights become turn-based combat. Off: no turns, just fight in real time."
+	turn_switch.toggled.connect(func(on: bool) -> void:
+		Combat.turn_based = on
+		if not on and combat != null and combat.active:
+			combat.end_combat("Turn-based combat off"))
+	box.add_child(turn_switch)
 	var close := Button.new()
 	close.text = "Close"
 	close.focus_mode = Control.FOCUS_NONE

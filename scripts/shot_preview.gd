@@ -8,6 +8,7 @@ extends Node2D
 ## path takes the hit. Each sample is one ray, so the percentage is exact up to the sample count.
 
 const SAMPLES := 25
+const SHOW_CARD := false  # the info box (hit %, cover, damage) beside the enemy; set true to bring it back
 const HOVER_RADIUS := 22.0      # px from the cursor to an NPC's centre that counts as hovering it
 const CONE_PAST_TARGET := 30.0  # the cone is drawn this far beyond the target
 const PELLET_RANGE_MIN := 0.85  # pellets fly 85-100% of the weapon range (see Projectile.fire)
@@ -54,6 +55,11 @@ func _pick_target() -> Node2D:
 			if d < best_d:
 				best_d = d
 				best = npc
+	# Just untargeted by clicking it: no hover cone until the cursor moves off it.
+	if player.hover_block != null:
+		if is_instance_valid(player.hover_block) and best == player.hover_block:
+			return null
+		player.hover_block = null
 	return best
 
 
@@ -63,7 +69,7 @@ func _compute(t: Node2D) -> Dictionary:
 	var aimed: bool = player.aimed
 	var dist: float = player.global_position.distance_to(t.global_position)
 	var spread: float = float(w["spread"]) * (0.0 if aimed else Weapons.spread_mul_at(weapon, dist))
-	var reach: float = float(w["range"]) * (player.AIM_RANGE if aimed else 1.0)
+	var reach: float = float(w["range"]) * (player.AIM_RANGE if aimed else 1.0) * float(player.mod_range_mul())
 	var pellets := int(w.get("pellets", 1))
 	var dmg_each := roundi(float(w["damage"]) * (player.AIM_DAMAGE if aimed else 1.0))
 	var is_pellet: bool = w["shot"] == "pellet"
@@ -162,8 +168,8 @@ func _draw() -> void:
 	# Shots that cover or a body stops before the target.
 	for b in _data["blocks"]:
 		draw_circle(b, 2.5, Color(1.0, 0.3, 0.2, 0.9))
-
-	_draw_card(tc, col, in_range)
+	if SHOW_CARD:
+		_draw_card(tc, col, in_range)
 
 
 func _draw_card(tc: Vector2, col: Color, in_range: bool) -> void:

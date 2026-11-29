@@ -22,6 +22,11 @@ const JOIN_RANGE := 6 * Weapons.TILE  # hostile NPCs within 6 tiles that can see
 const NPC_TURN_TIME := 1.0      # seconds an NPC turn takes (lets shots fly and moves play out)
 const PLAYER_END_DELAY := 0.6   # pause after the player's last move / action before the next turn
 
+## "Turn Based" switch in the profile panel. Off: fights never start; everyone fights in real time
+## (NPCs shoot and animals bite on their own, the player attacks freely). Static so it is kept
+## between play-test sessions.
+static var turn_based := false
+
 var player: Player
 var active := false
 ## Initiative order: [{"node": Node2D, "name": String, "roll": int, "tie": float}], highest first.
@@ -70,6 +75,8 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	if not active:
+		if not turn_based:
+			return
 		var trigger := _trigger()
 		if trigger != null:
 			start(trigger)
@@ -183,6 +190,8 @@ func start_player_initiated() -> void:
 
 
 func start(trigger: NpcNode, surprised: Array = [], player_first := false, extra_foes: Array = []) -> void:
+	if not turn_based:
+		return  # real-time mode: no turn-based fight
 	active = true
 	round_num = 1
 	turn = 0
@@ -447,12 +456,11 @@ func _new_round() -> bool:
 			seen = true
 			break
 	if not seen:
-		# Enemies that know about you keep hunting: behind a wall, or still within their hearing
-		# circle (e.g. they joined because they heard a shot and haven't seen you yet).
+		# Enemies that are attacking you (alerted) stay locked on to you: they keep hunting you
+		# however far you get or whatever is in between, until they or you are down.
 		for e in order:
 			var npc := _npc_of(e)
-			if npc != null and _is_enemy(npc) and npc.alerted \
-					and (player.in_wall_cover() or npc.hears(player.global_position)):
+			if npc != null and _is_enemy(npc) and npc.alerted:
 				seen = true
 				break
 	if _ambush_grace:

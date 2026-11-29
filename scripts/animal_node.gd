@@ -49,7 +49,7 @@ func _def() -> Dictionary:
 
 
 func _speed() -> float:
-	return float(_def()["speed"])
+	return float(_def()["speed"]) * (0.5 if chilled() else 1.0)
 
 
 ## Rough body radius in px (how far its body reaches from its centre).
@@ -115,8 +115,12 @@ func _hostile_step(player: Node2D, delta: float) -> bool:
 	var dist := to.length()
 	if _chasing:
 		if dist > (PROVOKED_RANGE if _provoked else aggro_tiles * Weapons.TILE * LEASH_FACTOR):
-			_chasing = false  # the player got away
+			# The player got away: give up and wander back home / into the patrol area.
+			_chasing = false
 			_provoked = false
+			alerted = false
+			_target = _pick_wander_target()
+			_wait = 0.3
 	elif _wants_attack(player):
 		_chasing = true
 		alerted = true

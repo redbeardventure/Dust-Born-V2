@@ -51,6 +51,16 @@ var _rng := RandomNumberGenerator.new()
 var _cooldown := 0.0
 var _engaged := false  # currently aiming at the player (stops wandering)
 var _hurt_flash := 0.0
+const DAZE_TIME := 2.0
+var _dazed := 0.0  # seconds left stunned: cannot move or shoot (e.g. after a door is kicked in)
+var _daze_t := 0.0  # animates the stars
+
+
+## Stuns this NPC for `seconds`: it stands still and holds fire until the time is up.
+func daze(seconds: float = DAZE_TIME) -> void:
+	_dazed = maxf(_dazed, seconds)
+	_engaged = false
+	queue_redraw()
 var _ammo := -1  # shots left in the magazine; -1 = not loaded yet (filled on first shot)
 var _reloading := 0.0  # seconds of reload left, for the "reloading" indicator
 
@@ -58,6 +68,7 @@ var _reloading := 0.0  # seconds of reload left, for the "reloading" indicator
 func _ready() -> void:
 	_rng.randomize()
 	_target = position
+	_post = position
 	_wait = _rng.randf_range(0.2, 1.5)
 	if guard:
 		_wait = 0.0
@@ -88,15 +99,20 @@ func _process(delta: float) -> void:
 	_gun_pull = move_toward(_gun_pull, gun_pull_for(_facing), GUN_PULL_SPEED * delta)
 	if _gun_pull != pull_before:
 		queue_redraw()
+	if _dazed > 0.0:
+		_dazed = maxf(_dazed - delta, 0.0)
+		_daze_t += delta
+		queue_redraw()
+		return  # stunned: no wandering
 	if guard:
 		# Never wanders. Holds its post direction unless it is fighting the player (engaged in
 		# real time, or alerted in a turn-based fight) or still looking at a shot that just missed.
 		if _wait > 0.0:
 			_wait -= delta
-		elif not _engaged and not (combat_mode and alerted):
+		elif not _engaged and not _returning and not (combat_mode and alerted):
 			_aim = guard_vec()
 		return
-	if combat_mode or _engaged or patrol.size() < 3:
+	if combat_mode or _engaged or _returning or patrol.size() < 3:
 		return
 	if _wait > 0.0:
 		_wait -= delta
@@ -137,10 +153,18 @@ func _physics_process(delta: float) -> void:
 	if combat_mode:
 		_engaged = false
 		return  # turn-based: Combat decides when this NPC acts
+	if _dazed > 0.0:
+		_engaged = false
+		return  # stunned: no shooting
 	var foe := _visible_foe()
 	if foe == null:
-		_engaged = false
+		# Out of range or out of sight: chase the player (leaving the patrol area if need be), or
+		# walk back to the patrol area once they got away.
+		if not _update_hunt(delta):
+			_engaged = false
 		return
+	_returning = false
+	_lost_t = 0.0
 	if not _engaged:
 		_engaged = true
 		_cooldown = maxf(_cooldown, REACTION)
@@ -161,6 +185,81 @@ func _physics_process(delta: float) -> void:
 			_reloading = _cooldown
 
 
+# ---------------------------------------------------------------- real-time chase (no turn-based fight)
+
+const CHASE_SPEED := 75.0     # px/s while chasing the player
+const LOSE_TIME := 5.0        # the player out of sight this long: gives up
+const LOSE_RANGE_MUL := 2.5   # the player farther than weapon range x this: gives up
+const NAV_REFRESH := 0.5      # seconds between re-planning the route
+
+var _returning := false       # walking back to the patrol area / post after losing the player
+var _lost_t := 0.0            # seconds the engaged player has been out of sight
+var _nav := PackedVector2Array()  # current route (world points)
+var _nav_goal := Vector2.ZERO
+var _nav_t := 0.0
+var _home_goal := Vector2.ZERO    # world point it walks back to
+var _post := Vector2.ZERO         # where it was placed (guards and NPCs without a patrol go back here)
+
+
+## One frame of chasing (or walking home). Returns true while still engaged with the player.
+func _update_hunt(delta: float) -> bool:
+	if _returning:
+		if _walk_route(_home_goal, SPEED, delta):
+			_returning = false
+			_nav.clear()
+			_target = position  # pick a fresh patrol point
+			_wait = _rng.randf_range(0.5, 1.5)
+			if guard:
+				_aim = guard_vec()
+		return false
+	var player := get_tree().get_first_node_in_group("player") as Node2D
+	if not _engaged or disposition != "hostile" or not Weapons.is_ranged(weapon) \
+			or not is_instance_valid(player) or int(player.get("hp")) <= 0:
+		return false
+	var dist := global_position.distance_to(player.global_position)
+	_lost_t = 0.0 if _line_clear(global_position, player) else _lost_t + delta
+	if _lost_t >= LOSE_TIME or dist > float(Weapons.RANGED[weapon]["range"]) * LOSE_RANGE_MUL:
+		_give_up()
+		return false
+	_walk_route(player.global_position, CHASE_SPEED * (0.5 if chilled() else 1.0), delta)
+	return true
+
+
+## The player got away: stop chasing and head back to the patrol area (or its post).
+func _give_up() -> void:
+	_engaged = false
+	alerted = false
+	_returning = true
+	_nav.clear()
+	var parent := get_parent() as Node2D
+	var local := _random_patrol_point() if patrol.size() >= 3 and not guard else _post
+	_home_goal = parent.to_global(local) if parent != null else local
+
+
+## Walks toward `goal` along a planned route at `speed`. Returns true once it has arrived.
+func _walk_route(goal: Vector2, speed: float, delta: float) -> bool:
+	_nav_t -= delta
+	if _nav_t <= 0.0 or _nav.is_empty() or _nav_goal.distance_to(goal) > 24.0:
+		_nav_t = NAV_REFRESH
+		_nav_goal = goal
+		var player := get_tree().get_first_node_in_group("player")
+		_nav = PackedVector2Array()
+		if player != null and player.has_method("nav_path"):
+			_nav = player.call("nav_path", global_position, goal)
+		if _nav.is_empty():
+			_nav = PackedVector2Array([goal])  # no grid / no route: head straight for it
+	while not _nav.is_empty() and global_position.distance_to(_nav[0]) < 4.0:
+		_nav.remove_at(0)
+	if _nav.is_empty():
+		return true  # reached the end of the route
+	var to := _nav[0] - global_position
+	var dir := to.normalized()
+	_aim = dir  # faces where it walks
+	global_position += dir * minf(speed * delta, to.length())
+	queue_redraw()
+	return false
+
+
 # ---------------------------------------------------------------- turn-based combat (see combat.gd)
 
 ## True while a turn-based fight is on: NPCs stop wandering and shooting on their own and only
@@ -173,7 +272,12 @@ const PUNCH_DAMAGE := 6
 
 ## Pixels this NPC can move in one action (its Speed in tiles).
 func move_px() -> float:
-	return float(move_tiles) * Weapons.TILE
+	return float(move_tiles) * Weapons.TILE * (0.5 if chilled() else 1.0)
+
+
+## True while an Ice Bullet's chill is on this NPC / animal (it moves at half speed).
+func chilled() -> bool:
+	return Time.get_ticks_msec() < int(get_meta("chill_until", 0))
 
 
 ## Seconds the walk of the last combat turn takes (Combat waits for it).
@@ -555,6 +659,11 @@ func take_damage(amount: int, from: Node) -> void:
 	disposition = "hostile"  # shooting someone makes them an opponent
 	if is_instance_valid(from) and from is Node2D:
 		_aim = ((from as Node2D).global_position - global_position).normalized()
+		if from.is_in_group("player") and not combat_mode:
+			# Shot by the player: goes after them (real time), even from out of range.
+			_engaged = true
+			_returning = false
+			_lost_t = 0.0
 	if hp == 0:
 		_die()
 		return
@@ -573,9 +682,8 @@ func _die() -> void:
 	remove_from_group("bounty")
 	if loot != "none":
 		LootDrop.spawn(get_tree().current_scene, loot, global_position)
-	var player := get_tree().get_first_node_in_group("player")
-	if player != null and player.has_method("add_xp"):
-		player.call("add_xp", xp)
+	# XP is dropped as blue boxes; the player collects it by walking close (see xp_drop.gd).
+	XpDrop.spawn_split(get_tree().current_scene, global_position, xp)
 	defeated.emit(self)
 	queue_free()
 
@@ -635,6 +743,17 @@ func _draw() -> void:
 		draw_colored_polygon(star, Color(1.0, 0.85, 0.25))
 		draw_string(font, Vector2(-60, -40), "BOUNTY", HORIZONTAL_ALIGNMENT_CENTER, 120, 10, Color(1.0, 0.8, 0.25))
 	draw_string(font, Vector2(-60, -16), npc_name, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, Color(1.0, 0.85, 0.35) if bounty else Color.WHITE)
+	if _dazed > 0.0:
+		# Dazed: three yellow stars circling above the head, with a label.
+		for k in 3:
+			var a := _daze_t * 5.0 + TAU * float(k) / 3.0
+			var c := Vector2(cos(a) * 9.0, -26.0 + sin(a) * 3.0)
+			var st := PackedVector2Array()
+			for j in 10:
+				var b := -PI * 0.5 + TAU * float(j) / 10.0
+				st.append(c + Vector2(cos(b), sin(b)) * (3.2 if j % 2 == 0 else 1.4))
+			draw_colored_polygon(st, Color(1.0, 0.9, 0.2))
+		draw_string(font, Vector2(-60, -46), "Dazed", HORIZONTAL_ALIGNMENT_CENTER, 120, 11, Color(1.0, 0.9, 0.3))
 	if _reloading > 0.0:
 		draw_string(font, Vector2(-60, 26), "reloading", HORIZONTAL_ALIGNMENT_CENTER, 120, 11, Color(1, 0.85, 0.4))
 	# Health bar once hurt.

@@ -15,6 +15,7 @@ var velocity := Vector2.ZERO
 var damage := 10
 var max_range := 500.0
 var shooter: Node = null
+var mod_ids: Array = []  # weapon mods fitted when this was fired (see weapon_mods.gd)
 
 var _travelled := 0.0
 
@@ -34,21 +35,31 @@ static func fire(parent: Node, weapon: String, from: Vector2, dir: Vector2, by: 
 		damage_mul *= WeaponUpgrades.damage_mul(ups, weapon)
 	if is_instance_valid(by) and by.has_method("card_damage_mul"):
 		damage_mul *= float(by.call("card_damage_mul", weapon))  # hand cards (see hand_cards.gd)
+	# Mods fitted in the weapon's mod boxes (see weapon_mods.gd).
+	var mod_ids: Array = []
+	if is_instance_valid(by) and "mods" in by:
+		mod_ids = WeaponMods.active(by.get("mods"), weapon)
+	range_mul *= WeaponMods.range_mul(mod_ids)
+	var volley := 2 if mod_ids.has("double") else 1
 	var spread: float = float(w["spread"]) * spread_mul
 	var speed: float = w["speed"]
-	for i in int(w.get("pellets", 1)):
-		var p := Projectile.new()
-		p.kind = w["shot"]
-		# Pellets also vary a little in speed so the pattern spreads out along its path.
-		var v := speed * (randf_range(0.9, 1.1) if p.kind == "pellet" else 1.0)
-		p.velocity = dir.normalized().rotated(randf_range(-spread, spread)) * v
-		p.damage = roundi(float(w["damage"]) * damage_mul)
-		p.max_range = float(w["range"]) * range_mul * (randf_range(0.85, 1.0) if p.kind == "pellet" else 1.0)
-		p.shooter = by
-		p.position = from + dir.normalized() * 14.0
-		p.rotation = p.velocity.angle()
-		p.z_index = 15
-		parent.add_child(p)
+	for shot_no in volley:
+		# Double Bullet: the second shot leaves slightly to the side of the first.
+		var fan := 0.0 if volley == 1 else (-WeaponMods.DOUBLE_SPREAD if shot_no == 0 else WeaponMods.DOUBLE_SPREAD)
+		for i in int(w.get("pellets", 1)):
+			var p := Projectile.new()
+			p.kind = w["shot"]
+			p.mod_ids = mod_ids
+			# Pellets also vary a little in speed so the pattern spreads out along its path.
+			var v := speed * (randf_range(0.9, 1.1) if p.kind == "pellet" else 1.0)
+			p.velocity = dir.normalized().rotated(fan + randf_range(-spread, spread)) * v
+			p.damage = roundi(float(w["damage"]) * damage_mul)
+			p.max_range = float(w["range"]) * range_mul * (randf_range(0.85, 1.0) if p.kind == "pellet" else 1.0)
+			p.shooter = by
+			p.position = from + dir.normalized() * 14.0
+			p.rotation = p.velocity.angle()
+			p.z_index = 15
+			parent.add_child(p)
 
 
 func _physics_process(delta: float) -> void:
@@ -92,6 +103,8 @@ func _physics_process(delta: float) -> void:
 		if "last_hit_dir" in best:
 			best.set("last_hit_dir", velocity.normalized())  # lets a killed NPC fall the way the shot was going
 		best.call("take_damage", damage, shooter if is_instance_valid(shooter) else null)
+		if not mod_ids.is_empty():
+			WeaponMods.on_hit(best, shooter, damage, mod_ids)  # fire / ice
 		queue_free()
 		return
 	if not wall.is_empty():
@@ -123,7 +136,7 @@ func _ready() -> void:
 		var glow := PointLight2D.new()
 		glow.texture = MapRenderer.light_texture()
 		glow.texture_scale = 0.3
-		glow.color = Color(1.0, 0.8, 0.45)
+		glow.color = WeaponMods.tint(Color(1.0, 0.8, 0.45), mod_ids)
 		glow.energy = 0.9
 		add_child(glow)
 
@@ -134,14 +147,14 @@ func _draw() -> void:
 	var tail := 14.0 if pellet else 26.0
 	var w := 2.5 if pellet else 3.5
 	var core := 2.2 if pellet else 3.0
-	# Halo
-	draw_circle(Vector2.ZERO, core * 3.0, Color(1.0, 0.6, 0.2, 0.12))
-	draw_circle(Vector2.ZERO, core * 1.8, Color(1.0, 0.75, 0.3, 0.25))
+	# Halo (fire / ice mods recolour the orange palette)
+	draw_circle(Vector2.ZERO, core * 3.0, WeaponMods.tint(Color(1.0, 0.6, 0.2, 0.12), mod_ids))
+	draw_circle(Vector2.ZERO, core * 1.8, WeaponMods.tint(Color(1.0, 0.75, 0.3, 0.25), mod_ids))
 	# Tracer: wide faint streak plus a thinner bright one, both fading toward the tail
 	var streak := PackedVector2Array([Vector2(-tail, 0), Vector2(0, 0)])
-	var fade := PackedColorArray([Color(1.0, 0.55, 0.15, 0.0), Color(1.0, 0.7, 0.25, 0.55)])
+	var fade := PackedColorArray([WeaponMods.tint(Color(1.0, 0.55, 0.15, 0.0), mod_ids), WeaponMods.tint(Color(1.0, 0.7, 0.25, 0.55), mod_ids)])
 	draw_polyline_colors(streak, fade, w * 2.0)
 	draw_polyline_colors(PackedVector2Array([Vector2(-tail * 0.7, 0), Vector2(0, 0)]),
-			PackedColorArray([Color(1.0, 0.85, 0.5, 0.0), Color(1.0, 0.95, 0.75, 0.95)]), w)
+			PackedColorArray([WeaponMods.tint(Color(1.0, 0.85, 0.5, 0.0), mod_ids), WeaponMods.tint(Color(1.0, 0.95, 0.75, 0.95), mod_ids)]), w)
 	# Core
-	draw_circle(Vector2.ZERO, core, Color(1.0, 0.97, 0.85))
+	draw_circle(Vector2.ZERO, core, WeaponMods.tint(Color(1.0, 0.97, 0.85), mod_ids))
