@@ -765,6 +765,7 @@ func _add_fence_piece(pts: PackedVector2Array, closed: bool, width: float, style
 		var body := StaticBody2D.new()
 		body.collision_layer = Projectile.LOW_MASK
 		body.set_meta("fence", true)  # the held gun is drawn over fences, not pulled back (player.gd)
+		body.set_meta("see_through", true)  # NPCs see straight past fences
 		for i in path.size() - 1:
 			var cs := CollisionShape2D.new()
 			var seg := SegmentShape2D.new()
@@ -855,6 +856,8 @@ func rebuild_props() -> void:
 				if def.get("low", false):
 					# Low cover (crates, barrels...): blocks walking but not sight or shots.
 					body.collision_layer = Projectile.LOW_MASK
+				if def.get("see_through", false):
+					body.set_meta("see_through", true)  # tables, chairs: NPCs see straight past them
 				node.add_child(body)
 	_restack_props()
 	rebuild_lights()

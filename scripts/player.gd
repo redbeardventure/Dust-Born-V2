@@ -131,9 +131,9 @@ var upgrades := {}
 var mods := {}
 
 
-## Range multiplier from the current weapon's mods (Longer Range).
+## Range multiplier from the current weapon's Range upgrade and mods (Longer Range).
 func mod_range_mul() -> float:
-	return WeaponMods.range_mul(WeaponMods.active(mods, weapon))
+	return WeaponMods.range_mul(WeaponMods.active(mods, weapon)) * WeaponUpgrades.range_mul(upgrades, weapon)
 
 
 func add_xp(n: int) -> void:
@@ -382,6 +382,7 @@ func _physics_process(delta: float) -> void:
 			facing = to.normalized()
 		_step_phase = fmod(_step_phase + _slide_speed * delta / STEP_LENGTH * PI, TAU)
 		_step_amount = 1.0
+		_cape_speed = minf(_slide_speed / SPEED, CAPE_RUN_SPEED)  # the cape streams at the slide's speed
 		queue_redraw()
 		return
 	_cooldown = maxf(_cooldown - delta, 0.0)
@@ -1157,8 +1158,11 @@ static var cape_enabled := true
 static var cape_color := Color("7a5232")
 const CAPE_REST_LEN := 8.0    # px it hangs behind the shoulders when standing
 const CAPE_FLY_LEN := 24.0    # px it streams out at full walking speed
+const CAPE_RUN_LEN := 34.0    # px it streams out at full running speed
+const CAPE_RUN_SPEED := 1.7   # running speed as a multiple of SPEED (the Shift / combat run multiplier)
 const CAPE_SEGMENTS := 7
 var _cape_dir := Vector2.LEFT  # the way the cape trails (lags behind the movement direction)
+var _cape_speed := 0.0  # actual speed as a multiple of walking SPEED (0 = still, 1 = walking, 1.7 = running); eased
 
 
 ## Eases the cape's trailing direction toward "behind the way we move" (or behind the facing at rest).
@@ -1169,7 +1173,10 @@ func _update_cape(delta: float, moved: float) -> void:
 	if _cape_dir.dot(want) < -0.99:
 		_cape_dir = _cape_dir.rotated(0.2)
 	_cape_dir = _cape_dir.slerp(want, minf(1.0, 7.0 * delta)).normalized()
-	if cape_enabled and (_step_amount > 0.0 or _cape_dir.dot(want) < 0.999):
+	# The cape follows the real speed, so a light joystick push gives a gentle flutter and running a hard stream.
+	var target_speed := moved / maxf(delta, 0.0001) / SPEED if moved > 0.2 else 0.0
+	_cape_speed = move_toward(_cape_speed, minf(target_speed, CAPE_RUN_SPEED), delta * 6.0)
+	if cape_enabled and (_step_amount > 0.0 or _cape_speed > 0.0 or _cape_dir.dot(want) < 0.999):
 		queue_redraw()
 
 
@@ -1178,8 +1185,10 @@ func _draw_cape() -> void:
 	var side := _cape_dir.orthogonal()
 	var fwd := facing
 	var t_now := Time.get_ticks_msec() / 1000.0
-	var fly := _step_amount
-	var length := lerpf(CAPE_REST_LEN, CAPE_FLY_LEN, fly)
+	var fly := minf(_cape_speed, 1.0)  # 0 = hanging, 1 = walking pace
+	var run := clampf((_cape_speed - 1.0) / (CAPE_RUN_SPEED - 1.0), 0.0, 1.0)  # 0 = walking, 1 = full run
+	var length := lerpf(CAPE_REST_LEN, CAPE_FLY_LEN, fly) + (CAPE_RUN_LEN - CAPE_FLY_LEN) * run
+	var flutter := 16.0 * (1.0 + 0.5 * run)  # ripples faster when running
 	var half_top := SHOULDER_W * 0.8
 	var anchor := -fwd * (TORSO_D - 1.0)  # across the back of the shoulders
 	var across := fwd.orthogonal()
@@ -1190,8 +1199,8 @@ func _draw_cape() -> void:
 	var mid := PackedVector2Array()
 	for i in CAPE_SEGMENTS + 1:
 		var t := float(i) / float(CAPE_SEGMENTS)
-		var wave := sin(t_now * 16.0 - t * 5.0) * (1.0 + 4.0 * fly) * t
-		var half := half_top * lerpf(1.0, 1.0 + 0.35 * fly, t) * lerpf(1.0, 0.85, t * (1.0 - fly))
+		var wave := sin(t_now * flutter - t * 5.0) * (1.0 + 4.0 * fly + 2.5 * run) * t
+		var half := half_top * lerpf(1.0, 1.0 + 0.35 * fly + 0.15 * run, t) * lerpf(1.0, 0.85, t * (1.0 - fly))
 		var c := anchor + _cape_dir * length * t + side * wave
 		# The edge across the shoulders stays square to the body; farther down it follows the trail.
 		var span := across.lerp(side, t).normalized()

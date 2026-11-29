@@ -207,6 +207,23 @@
 			"species": "rat",
 			"speed": 4,
 			"xp": 2
+		},
+		{
+			"actions": 1,
+			"aggro": 5.5,
+			"color": "orange",
+			"disposition": "flee",
+			"dmg_max": 7,
+			"dmg_min": 3,
+			"hp": 25,
+			"patrol": [],
+			"pos": [
+				365.75,
+				1238.3
+			],
+			"species": "deer",
+			"speed": 6,
+			"xp": 12
 		}
 	],
 	"background": "sand",

@@ -145,7 +145,21 @@ func _water_at(p: Vector2) -> bool:
 	return not get_world_2d().direct_space_state.intersect_point(q, 1).is_empty()
 
 
+## The weapon stays out of sight until the NPC has an active target: it is chasing / shooting at
+## someone (real time), or has noticed the player in a fight or been hit (`alerted`). The map
+## editor always shows it, so you can see what each NPC carries.
+func weapon_drawn() -> bool:
+	return not animate or _engaged or alerted or _turn_marker
+
+
+var _weapon_was_drawn := false
+
+
 func _physics_process(delta: float) -> void:
+	var drawn := weapon_drawn()
+	if drawn != _weapon_was_drawn:
+		_weapon_was_drawn = drawn
+		queue_redraw()  # holster / draw the weapon
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	if _reloading > 0.0:
 		_reloading = maxf(_reloading - delta, 0.0)
@@ -349,9 +363,24 @@ func sight_mask() -> int:
 func can_see(foe: Node2D, max_dist: float, over_low := false) -> bool:
 	if hp <= 0 or not is_instance_valid(foe) or global_position.distance_to(foe.global_position) > max_dist:
 		return false
-	var q := PhysicsRayQueryParameters2D.create(global_position, foe.global_position, SIGHT_MASK if over_low else sight_mask())
-	var hit := get_world_2d().direct_space_state.intersect_ray(q)
+	var hit := _sight_ray(global_position, foe.global_position, SIGHT_MASK if over_low else sight_mask())
 	return hit.is_empty() or hit["collider"] == foe
+
+
+## A line-of-sight ray that passes through see-through props (tables, chairs: PropNode bodies
+## tagged "see_through"), so they never hide anyone even though they block walking.
+func _sight_ray(from: Vector2, to: Vector2, mask: int, exclude: Array[RID] = []) -> Dictionary:
+	var skip: Array[RID] = []
+	skip.append_array(exclude)
+	var q := PhysicsRayQueryParameters2D.create(from, to, mask)
+	var space := get_world_2d().direct_space_state
+	for i in 12:
+		q.exclude = skip
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or not (hit["collider"] as Object).has_meta("see_through"):
+			return hit
+		skip.append(hit["rid"])
+	return {}
 
 
 ## Close quarters: px the held weapon is drawn back along the facing so it stops short of the
@@ -437,7 +466,6 @@ func _draw_fov() -> void:
 	var half := deg_to_rad(FOV_DEGREES) * 0.5
 	var a0 := _facing.angle()
 	var reach := Combat.JOIN_RANGE
-	var space := get_world_2d().direct_space_state
 	var exclude: Array[RID] = []
 	for n in get_tree().get_nodes_in_group("combatants"):
 		if n is CollisionObject2D:
@@ -449,9 +477,7 @@ func _draw_fov() -> void:
 	for k in FOV_RAYS + 1:
 		var a := a0 - half + 2.0 * half * float(k) / float(FOV_RAYS)
 		var dir := Vector2(cos(a), sin(a))
-		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * reach, mask)
-		q.exclude = exclude
-		var hit := space.intersect_ray(q)
+		var hit := _sight_ray(global_position, global_position + dir * reach, mask, exclude)
 		if hit.is_empty():
 			seen.append(dir * reach)
 			by.append("")
@@ -643,8 +669,7 @@ func _visible_foe() -> Node2D:
 		return null
 	if not _engaged and not in_view_arc(foe):
 		return null  # not noticed yet; once engaged the NPC keeps tracking the player
-	var q := PhysicsRayQueryParameters2D.create(global_position, foe.global_position, sight_mask())
-	var hit := get_world_2d().direct_space_state.intersect_ray(q)
+	var hit := _sight_ray(global_position, foe.global_position, sight_mask())
 	if not hit.is_empty() and hit["collider"] != foe:
 		return null
 	return foe
@@ -715,7 +740,8 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, 10.0, 0.0, TAU, 20, Color("101820"), 2.0)
 	# Weapon points the way the NPC is facing.
 	# (drawn back by _gun_pull when the player is right in front, so it doesn't poke over them)
-	Weapons.draw_held(self, weapon, _facing, _facing.orthogonal() * 9.0 + _facing * (GUN_BASE - _gun_pull))
+	if weapon_drawn():
+		Weapons.draw_held(self, weapon, _facing, _facing.orthogonal() * 9.0 + _facing * (GUN_BASE - _gun_pull))
 	# Head (hat or hair) over the body, with the face dot peeking out the front.
 	if head >= 0 and head < HeadArt.count():
 		HeadArt.draw(self, head, Vector2.ZERO, _facing.angle())

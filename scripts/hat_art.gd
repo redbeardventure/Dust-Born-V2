@@ -6,7 +6,7 @@ extends RefCounted
 const STYLES := [
 	{
 		"name": "Trail Felt",
-		"brim": Vector2(12.5, 15.0), "square": 0.0, "wave": 0.02,
+		"brim": Vector2(10.5, 12.5), "square": 0.0, "wave": 0.02,
 		"base": Color("6a4524"), "mid": Color("7a5530"), "light": Color("8e6a40"), "dark": Color("5a3a1e"),
 		"crown": Vector2(9.0, 6.2), "taper": 0.0, "top": "pinch",
 		"crown_base": Color("4a2e18"), "crown_mid": Color("7a5530"), "crown_light": Color("a07a4a"),
@@ -14,7 +14,7 @@ const STYLES := [
 	},
 	{
 		"name": "Cattleman",
-		"brim": Vector2(13.0, 16.0), "square": 0.3, "wave": 0.01,
+		"brim": Vector2(10.8, 13.0), "square": 0.3, "wave": 0.01,
 		"base": Color("3a1d14"), "mid": Color("45241a"), "light": Color("5a3326"), "dark": Color("2a140e"),
 		"crown": Vector2(8.8, 6.8), "taper": 0.3, "top": "teardrop",
 		"crown_base": Color("2e170f"), "crown_mid": Color("5a2f1e"), "crown_light": Color("7a4630"),
@@ -22,7 +22,7 @@ const STYLES := [
 	},
 	{
 		"name": "Suede Drifter",
-		"brim": Vector2(13.0, 16.5), "square": 0.25, "wave": 0.03,
+		"brim": Vector2(10.8, 13.2), "square": 0.25, "wave": 0.03,
 		"base": Color("b07a40"), "mid": Color("c08a4c"), "light": Color("d6a466"), "dark": Color("946232"),
 		"crown": Vector2(9.0, 7.0), "taper": 0.38, "top": "teardrop",
 		"crown_base": Color("8e5f2e"), "crown_mid": Color("c08a4c"), "crown_light": Color("dcae72"),
@@ -30,7 +30,7 @@ const STYLES := [
 	},
 	{
 		"name": "Outback",
-		"brim": Vector2(12.0, 14.0), "square": 0.0, "wave": 0.0, "piping": Color("4a2418"),
+		"brim": Vector2(10.0, 11.5), "square": 0.0, "wave": 0.0, "piping": Color("4a2418"),
 		"base": Color("8a5530"), "mid": Color("9a643a"), "light": Color("b07a4a"), "dark": Color("6a3e22"),
 		"crown": Vector2(8.5, 6.5), "taper": 0.05, "top": "flat",
 		"crown_base": Color("6a3e22"), "crown_mid": Color("9a643a"), "crown_light": Color("b07e52"),
@@ -38,7 +38,7 @@ const STYLES := [
 	},
 	{
 		"name": "Outlaw",
-		"brim": Vector2(12.5, 15.5), "square": 0.15, "wave": 0.02,
+		"brim": Vector2(10.5, 12.8), "square": 0.15, "wave": 0.02,
 		"base": Color("1f1d22"), "mid": Color("2a282e"), "light": Color("3e3b44"), "dark": Color("141317"),
 		"crown": Vector2(9.0, 6.0), "taper": 0.1, "top": "pinch",
 		"crown_base": Color("141317"), "crown_mid": Color("2e2c33"), "crown_light": Color("4a4752"),
@@ -146,14 +146,16 @@ static func draw(ci: CanvasItem, idx: int, pos: Vector2, angle: float, s: float 
 	# Brim: shadow (fixed world direction), base, mid tone, lit and dark felt patches
 	ci.draw_colored_polygon(_shift(brim, _u(Vector2(2, 3), angle)), Color(0, 0, 0, 0.3))
 	ci.draw_colored_polygon(brim, st["base"])
+	# Every patch is clipped to the brim outline so none can poke out past the edge.
+	var inner := _brim(bs * 0.94, sq, 0.0) if not peak else _peak(bs * 0.94, sq)
 	if peak:
-		ci.draw_colored_polygon(_peak(bs * 0.86, sq, _u(Vector2(-0.6, -0.6), angle)), st["mid"])
-		ci.draw_colored_polygon(_ellipse(bs.x * 0.2, bs.y * 0.22, 10, Vector2(bs.x * 0.7, 0.0)), st["light"])
+		_fill(ci, _peak(bs * 0.86, sq, _u(Vector2(-0.6, -0.6), angle)), inner, st["mid"])
+		_fill(ci, _ellipse(bs.x * 0.2, bs.y * 0.22, 10, Vector2(bs.x * 0.7, 0.0)), inner, st["light"])
 	else:
-		ci.draw_colored_polygon(_brim(bs * 0.86, sq, 0.0, _u(Vector2(-0.6, -0.6), angle)), st["mid"])
-		ci.draw_colored_polygon(_ellipse(bs.x * 0.42, bs.y * 0.28, 12, _u(Vector2(-0.55, -0.55), angle) * bs.y), st["light"])
-		ci.draw_colored_polygon(_ellipse(bs.x * 0.32, bs.y * 0.22, 10, _u(Vector2(0.5, 0.55), angle) * bs.y), st["dark"])
-		ci.draw_colored_polygon(_ellipse(bs.x * 0.22, bs.y * 0.16, 8, _u(Vector2(-0.6, 0.45), angle) * bs.y), st["light"])
+		_fill(ci, _brim(bs * 0.86, sq, 0.0, _u(Vector2(-0.6, -0.6), angle)), inner, st["mid"])
+		_fill(ci, _ellipse(bs.x * 0.42, bs.y * 0.28, 12, _u(Vector2(-0.55, -0.55), angle) * bs.y), inner, st["light"])
+		_fill(ci, _ellipse(bs.x * 0.32, bs.y * 0.22, 10, _u(Vector2(0.5, 0.55), angle) * bs.y), inner, st["dark"])
+		_fill(ci, _ellipse(bs.x * 0.22, bs.y * 0.16, 8, _u(Vector2(-0.6, 0.45), angle) * bs.y), inner, st["light"])
 	if st.has("piping"):
 		ci.draw_polyline(_close(brim), st["piping"], 2.4)
 		ci.draw_polyline(_close(brim), ol, 0.8)
@@ -163,7 +165,7 @@ static func draw(ci: CanvasItem, idx: int, pos: Vector2, angle: float, s: float 
 	# Crown and the shadow it casts on the brim
 	var cs: Vector2 = st["crown"]
 	var tp: float = st["taper"]
-	ci.draw_colored_polygon(_crown(cs + Vector2(1.6, 2.0), tp, _u(Vector2(1.0, 1.5), angle)), Color(0.08, 0.05, 0.03, 0.45))
+	_fill(ci, _crown(cs + Vector2(1.6, 2.0), tp, _u(Vector2(1.0, 1.5), angle)), brim, Color(0.08, 0.05, 0.03, 0.45))
 	var crown := _crown(cs, tp, Vector2(-0.5, 0))
 	ci.draw_colored_polygon(crown, st["crown_base"])
 	ci.draw_colored_polygon(_crown(cs * 0.88, tp, Vector2(-0.9, -0.4)), st["crown_mid"])
@@ -220,6 +222,13 @@ static func draw(ci: CanvasItem, idx: int, pos: Vector2, angle: float, s: float 
 
 
 # ---------------------------------------------------------------- shape helpers
+
+## Fills `poly` only where it overlaps `clip`.
+static func _fill(ci: CanvasItem, poly: PackedVector2Array, clip: PackedVector2Array, color: Color) -> void:
+	for p in Geometry2D.intersect_polygons(poly, clip):
+		if p.size() >= 3 and not Geometry2D.triangulate_polygon(p).is_empty():
+			ci.draw_colored_polygon(p, color)
+
 
 ## Converts a world-space offset into the hat's rotated frame, so light/shadow stay put as it turns.
 static func _u(v: Vector2, angle: float) -> Vector2:

@@ -265,7 +265,7 @@
 			"description": "",
 			"icon": "town",
 			"id": 2,
-			"map": "sample:train",
+			"map": "user://maps/SilverCanyon.json",
 			"name": "Silver Canyon",
 			"pos": [
 				0.2163,
@@ -276,7 +276,7 @@
 			"description": "",
 			"icon": "station",
 			"id": 3,
-			"map": "sample:fantasy",
+			"map": "user://maps/RedRockStation.json",
 			"name": "Red Rock Station",
 			"pos": [
 				0.1234,

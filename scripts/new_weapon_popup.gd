@@ -16,12 +16,14 @@ const HandCards := preload("res://scripts/hand_cards.gd")
 
 ## Upgrade slot positions on the weapon stage (fractions of its size, slot centre).
 const SLOT_POS := {
-	"damage": Vector2(0.17, 0.2),
-	"reload": Vector2(0.83, 0.2),
-	"delay": Vector2(0.17, 0.8),
-	"mag": Vector2(0.83, 0.8),
+	"damage": Vector2(0.17, 0.12),
+	"reload": Vector2(0.83, 0.12),
+	"accuracy": Vector2(0.17, 0.5),
+	"range": Vector2(0.83, 0.5),
+	"delay": Vector2(0.17, 0.88),
+	"mag": Vector2(0.83, 0.88),
 }
-const SLOT_SIZE := Vector2(210, 64)
+const SLOT_SIZE := Vector2(190, 60)
 
 var _key := ""
 var _info_only := false
@@ -125,13 +127,15 @@ func _build_stage(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 	var stage := Control.new()
 	stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage.custom_minimum_size = Vector2(560, 320)
+	stage.custom_minimum_size = Vector2(560, 360)
 
 	var mag: int = int(player.call("mag", key)) if player != null and player.has_method("mag") else int(w["mag"])
 	var slots := {}
 	slots["damage"] = _upgrade_slot(key, "damage", "Damage", "+%d%%" % roundi(WeaponUpgrades.level(ups, key, "damage") * 10.0), ups, player)
 	slots["reload"] = _upgrade_slot(key, "reload", "Reload", "-%d%%" % roundi(WeaponUpgrades.level(ups, key, "reload") * 10.0), ups, player)
 	slots["delay"] = _upgrade_slot(key, "delay", "Shot delay", "-%d%%" % roundi(WeaponUpgrades.level(ups, key, "delay") * 10.0), ups, player)
+	slots["accuracy"] = _upgrade_slot(key, "accuracy", "Accuracy", "+%d%%" % roundi(WeaponUpgrades.level(ups, key, "accuracy") * 10.0), ups, player)
+	slots["range"] = _upgrade_slot(key, "range", "Range", "+%d%%" % roundi(WeaponUpgrades.level(ups, key, "range") * 10.0), ups, player)
 	var mag_slot := Button.new()
 	mag_slot.text = "Magazine\n%d rounds" % mag
 	mag_slot.disabled = true
@@ -158,7 +162,7 @@ func _build_stage(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 			var from := s.position + SLOT_SIZE * 0.5
 			var edge := from + (c - from).normalized() * SLOT_SIZE.x * 0.5 if absf(c.x - from.x) > 1.0 else from
 			stage.draw_line(edge, c + (from - c).normalized() * minf(stage.size.x, stage.size.y) * 0.18, Color(1, 1, 1, 0.3), 1.0, true)
-		var box := minf(stage.size.x * 0.55, stage.size.y * 1.2)
+		var box := minf(stage.size.x * 0.4, stage.size.y * 0.9)  # clear of the slots at both sides
 		Weapons.draw_icon_at(stage, key, c, box))
 	return stage
 
@@ -357,7 +361,15 @@ func _build_stats(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 	var delay_s := delay_base * WeaponUpgrades.delay_mul(ups, key)
 	col.add_child(_stat("SHOT DELAY", "%.2f s" % delay_s, _best("cooldown", false) / delay_base, _best("cooldown", false) / delay_s))
 
+	# Accuracy: the spread cone (half-angle). Tighter is better, so the bar fills as it shrinks
+	# (square-rooted so the shotgun's wide spread still shows a visible bar).
+	var spread_base := float(w["spread"])
+	var spread_now := spread_base * WeaponUpgrades.spread_mul(ups, key)
+	var best_spread := _best("spread", false)
+	col.add_child(_stat("ACCURACY", "%.1f%s" % [rad_to_deg(spread_now), "\u00b0 spread"], sqrt(best_spread / spread_base), sqrt(best_spread / maxf(spread_now, 0.001))))
+
 	var range_mod := WeaponMods.range_mul(WeaponMods.active(player.get("mods"), key)) if player != null and "mods" in player else 1.0
+	range_mod *= WeaponUpgrades.range_mul(ups, key)
 	var tiles := float(w["range"]) * range_mod / Weapons.TILE
 	var rng := float(w["range"]) / _best("range", true)
 	var rng_full := minf(rng * range_mod, 1.0)  # accent part of the bar = what Longer Range added

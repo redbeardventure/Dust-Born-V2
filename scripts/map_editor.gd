@@ -3269,8 +3269,11 @@ func draw_overlay(o: Node2D) -> void:
 				o.draw_circle(mouse, 3.0 / z, sel_col)
 				return
 			o.draw_arc(mouse, 12.0, 0.0, TAU, 20, Color(1, 1, 1, 0.6), lw)
-			if MapData.ANIMAL_DISPOSITIONS.keys()[maxi(animal_disp_opt.selected, 0)] == "hostile":
+			var pdisp: String = MapData.ANIMAL_DISPOSITIONS.keys()[maxi(animal_disp_opt.selected, 0)]
+			if pdisp == "hostile":
 				o.draw_arc(mouse, animal_aggro_spin.value * GRID, 0.0, TAU, 48, Color(0.9, 0.3, 0.3, 0.5), lw)
+			elif pdisp == "flee":
+				o.draw_arc(mouse, animal_aggro_spin.value * GRID, 0.0, TAU, 48, Color(0.95, 0.8, 0.25, 0.5), lw)
 		Tool.NPC:
 			if drawing_patrol:
 				o.draw_circle(mouse, 3.0 / z, sel_col)
@@ -3374,6 +3377,8 @@ func _draw_selection_outline(o: Node2D, z: float, lw: float, handles: bool = fal
 			o.draw_arc(an["pos"], 16.0, 0.0, TAU, 24, col, 2.0 / z)
 			if an["disposition"] == "hostile":  # aggro range: the player gets attacked inside this ring
 				o.draw_arc(an["pos"], float(an["aggro"]) * GRID, 0.0, TAU, 48, Color(0.9, 0.3, 0.3, 0.7), lw)
+			elif an["disposition"] == "flee":  # flee range: the animal runs when the player enters this ring
+				o.draw_arc(an["pos"], float(an["aggro"]) * GRID, 0.0, TAU, 48, Color(0.95, 0.8, 0.25, 0.7), lw)
 			var apatrol := PackedVector2Array(an.get("patrol", PackedVector2Array()))
 			if apatrol.size() >= 2:
 				apatrol.append(apatrol[0])

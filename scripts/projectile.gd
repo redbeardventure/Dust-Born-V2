@@ -29,10 +29,13 @@ static func fire(parent: Node, weapon: String, from: Vector2, dir: Vector2, by: 
 	# Gunshots are loud: hostile NPCs within hearing range join the fight (see Combat.on_shot_heard).
 	if parent != null and parent.is_inside_tree():
 		parent.get_tree().call_group("combat", "on_shot_heard", from, by)
+		parent.get_tree().call_group("npcs", "on_gunshot", from, by)  # fleeing animals (AnimalNode)
 	# Weapon upgrades the player bought with XP (only the player has an `upgrades` property).
 	if is_instance_valid(by) and "upgrades" in by:
 		var ups: Dictionary = by.get("upgrades")
 		damage_mul *= WeaponUpgrades.damage_mul(ups, weapon)
+		spread_mul *= WeaponUpgrades.spread_mul(ups, weapon)
+		range_mul *= WeaponUpgrades.range_mul(ups, weapon)
 	if is_instance_valid(by) and by.has_method("card_damage_mul"):
 		damage_mul *= float(by.call("card_damage_mul", weapon))  # hand cards (see hand_cards.gd)
 	# Mods fitted in the weapon's mod boxes (see weapon_mods.gd).

@@ -1,0 +1,22 @@
+{
+	"ambient": "f2e0c2",
+	"animals": [],
+	"background": "sand",
+	"lights": [],
+	"npcs": [],
+	"openings": [],
+	"polygons": [],
+	"props": [],
+	"roofs": [],
+	"size": [
+		2048.0,
+		1728.0
+	],
+	"spawn": [
+		1024.0,
+		864.0
+	],
+	"theme": "desert",
+	"version": 2,
+	"walls": []
+}

@@ -110,11 +110,11 @@ static var TERRAIN: Dictionary = {
 	"dock_weathered": {"label": "Wood: weathered dock", "a": Color("6b5638"), "b": Color("8f7852"), "freq": 0.05, "outline": Color(0.1, 0.08, 0.06, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": false, "cracks": true, "speckle": 0.01},
 	"dock_vertical": {"label": "Wood: weathered dock (vertical)", "a": Color("6b5638"), "b": Color("8f7852"), "freq": 0.05, "outline": Color(0.1, 0.08, 0.06, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "cracks": true, "speckle": 0.01},
 	"driftwood": {"label": "Wood: bleached driftwood", "a": Color("9a8f80"), "b": Color("c0b6a2"), "freq": 0.05, "outline": Color(0.2, 0.18, 0.15, 0.7), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": true, "speckle": 0.01},
-	# --- stairs (top-down view of a flight of steps; steps = tread depth px, divides 256; vertical = treads run up/down, so the flight climbs left-right) ---
-	"stairs_wood": {"label": "Stairs: wood (horizontal)", "a": Color("6a4526"), "b": Color("8a6038"), "freq": 0.05, "outline": Color(0.08, 0.05, 0.03, 0.9), "blocks_scatter": true, "planks": false, "steps": 32, "vertical": false, "grain": true, "speckle": 0.0},
-	"stairs_wood_v": {"label": "Stairs: wood (vertical)", "a": Color("6a4526"), "b": Color("8a6038"), "freq": 0.05, "outline": Color(0.08, 0.05, 0.03, 0.9), "blocks_scatter": true, "planks": false, "steps": 32, "vertical": true, "grain": true, "speckle": 0.0},
-	"stairs_stone": {"label": "Stairs: stone (horizontal)", "a": Color("77746c"), "b": Color("9a968c"), "freq": 0.06, "outline": Color(0.12, 0.11, 0.1, 0.9), "blocks_scatter": true, "planks": false, "steps": 32, "vertical": false, "speckle": 0.05},
-	"stairs_stone_v": {"label": "Stairs: stone (vertical)", "a": Color("77746c"), "b": Color("9a968c"), "freq": 0.06, "outline": Color(0.12, 0.11, 0.1, 0.9), "blocks_scatter": true, "planks": false, "steps": 32, "vertical": true, "speckle": 0.05},
+	# --- stairs (top-down view of a flight of steps; steps = tread depth px (16 default), divides 256; vertical = treads run up/down, so the flight climbs left-right) ---
+	"stairs_wood": {"label": "Stairs: wood (horizontal)", "a": Color("6a4526"), "b": Color("8a6038"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 16, "vertical": false, "grain": true, "speckle": 0.0},
+	"stairs_wood_v": {"label": "Stairs: wood (vertical)", "a": Color("6a4526"), "b": Color("8a6038"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 16, "vertical": true, "grain": true, "speckle": 0.0},
+	"stairs_stone": {"label": "Stairs: stone (horizontal)", "a": Color("77746c"), "b": Color("9a968c"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 16, "vertical": false, "speckle": 0.05},
+	"stairs_stone_v": {"label": "Stairs: stone (vertical)", "a": Color("77746c"), "b": Color("9a968c"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 16, "vertical": true, "speckle": 0.05},
 	# --- stone and plaster ---
 	"stone_pebbles": {"label": "Stone: river pebbles", "a": Color("3c3b38"), "b": Color("a9a69e"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "stones": {"grid": 24, "ar": 1.15, "grout": 1.0, "round": 3.0}, "tones": [Color("8d8b86"), Color("a5a29a"), Color("75736e"), Color("b3aea3"), Color("6a6963"), Color("968f84")]},
 	"stone_rough": {"label": "Stone: rough fieldstone", "a": Color("3a312c"), "b": Color("a58f80"), "freq": 0.07, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "stones": {"grid": 16, "ar": 1.0, "grout": 1.5, "round": 1.5}, "tones": [Color("8e8179"), Color("a4917f"), Color("7c716b"), Color("b09c8c"), Color("9a8a82"), Color("85796f")]},
@@ -295,10 +295,10 @@ static var PROPS: Dictionary = {
 	"rock": {"defence": 0.60, "label": "Rock", "radius": 34.0, "solid": 28.0},
 	"barrel": {"defence": 0.35, "low": true, "label": "Barrel", "radius": 14.0, "solid": 12.0},
 	"crate": {"defence": 0.50, "low": true, "label": "Crate", "radius": 18.0, "solid": 16.0},
-	"table": {"defence": 0.40, "low": true, "label": "Table", "radius": 40.0, "solid": 30.0},
-	"round_table": {"defence": 0.40, "low": true, "label": "Round table", "radius": 36.0, "solid": 30.0},
+	"table": {"defence": 0.40, "low": true, "see_through": true, "label": "Table", "radius": 40.0, "solid": 30.0},
+	"round_table": {"defence": 0.40, "low": true, "see_through": true, "label": "Round table", "radius": 36.0, "solid": 30.0},
 	# Wooden chair, backrest toward -Y (rotate it to face a table).
-	"chair": {"defence": 0.20, "low": true, "label": "Chair", "radius": 14.0, "solid": 0.0, "rect": Vector2(22, 22)},
+	"chair": {"defence": 0.20, "low": true, "see_through": true, "label": "Chair", "radius": 14.0, "solid": 0.0, "rect": Vector2(22, 22)},
 	"well": {"defence": 0.70, "label": "Well", "radius": 36.0, "solid": 34.0},
 	# light = {r: radius, c: color, e: energy}; props with it emit a flickering light
 	"torch": {"label": "Torch (light)", "radius": 10.0, "solid": 0.0, "light": {"r": 240.0, "c": Color(1.0, 0.62, 0.3), "e": 1.1}},
@@ -414,6 +414,7 @@ const ANIMALS := {
 	"snake": {"move": 3, "xp": 4, "label": "Snake", "hp": 8, "dmg_min": 4, "dmg_max": 8, "aggro": 2.0, "speed": 70.0, "size": 0.8, "color": Color("c4622d")},
 	"dog": {"move": 5, "xp": 5, "label": "Dog", "hp": 15, "dmg_min": 2, "dmg_max": 5, "aggro": 5.0, "speed": 105.0, "size": 0.8, "color": Color("a5764a")},
 	"coyote": {"move": 5, "xp": 8, "label": "Coyote", "hp": 18, "dmg_min": 3, "dmg_max": 6, "aggro": 6.0, "speed": 115.0, "size": 0.85, "color": Color("b09060")},
+	"deer": {"move": 6, "xp": 12, "label": "Deer", "hp": 25, "dmg_min": 3, "dmg_max": 7, "aggro": 4.0, "speed": 125.0, "size": 1.2, "color": Color("a97c58")},
 	"wolf": {"move": 5, "xp": 15, "label": "Wolf", "hp": 30, "dmg_min": 5, "dmg_max": 10, "aggro": 8.0, "speed": 120.0, "size": 1.0, "color": Color("7d8189")},
 	"bear": {"move": 4, "xp": 40, "label": "Bear", "hp": 80, "dmg_min": 10, "dmg_max": 20, "aggro": 5.0, "speed": 85.0, "size": 1.6, "color": Color("5a3d2b")},
 }
@@ -431,6 +432,7 @@ const ANIMAL_DEFAULT := "wolf"
 const ANIMAL_DISPOSITIONS := {
 	"friendly": "Friendly",
 	"hostile": "Hostile",
+	"flee": "Flee",
 }
 
 
@@ -711,8 +713,8 @@ static func get_texture(type: String) -> Texture2D:
 					c = c.darkened(0.6)  # seam under the nosing
 				elif sp < 5:
 					c = c.lightened(0.3 - 0.06 * float(sp - 2))  # lit nosing
-				elif sp >= sd - 8:
-					c = c.darkened(0.08 * float(sp - (sd - 8) + 1) * 0.6 + 0.1)  # shadow cast by the next step
+				elif sp >= sd - sd / 4:
+					c = c.darkened(0.1 + 0.3 * float(sp - (sd - sd / 4) + 1) / float(sd / 4))  # shadow cast by the next step (last quarter of the tread)
 			elif def.has("chimney"):
 				# Chimney top: dark grey masonry rim around a black flue opening.
 				var rim := int(256.0 * float(def["chimney"]))

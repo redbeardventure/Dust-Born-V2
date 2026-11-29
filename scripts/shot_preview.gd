@@ -68,7 +68,7 @@ func _compute(t: Node2D) -> Dictionary:
 	var w: Dictionary = Weapons.RANGED[weapon]
 	var aimed: bool = player.aimed
 	var dist: float = player.global_position.distance_to(t.global_position)
-	var spread: float = float(w["spread"]) * (0.0 if aimed else Weapons.spread_mul_at(weapon, dist))
+	var spread: float = float(w["spread"]) * (0.0 if aimed else Weapons.spread_mul_at(weapon, dist)) * WeaponUpgrades.spread_mul(player.upgrades, weapon)
 	var reach: float = float(w["range"]) * (player.AIM_RANGE if aimed else 1.0) * float(player.mod_range_mul())
 	var pellets := int(w.get("pellets", 1))
 	var dmg_each := roundi(float(w["damage"]) * (player.AIM_DAMAGE if aimed else 1.0))

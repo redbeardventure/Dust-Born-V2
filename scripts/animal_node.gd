@@ -82,12 +82,87 @@ func _physics_process(delta: float) -> void:
 		return  # turn-based fight on: Combat calls take_combat_turn() on this animal's turn
 	var player := get_tree().get_first_node_in_group("player") as Node2D
 	var moved := false
+	if disposition == "flee":
+		_flee_process(player, delta)
+		return
 	if disposition == "hostile" and is_instance_valid(player) and int(player.get("hp")) > 0:
 		moved = _hostile_step(player, delta)
 	else:
 		_chasing = false
 	if not moved:
 		_wander_step(delta)
+
+
+# ---------------------------------------------------------------- Flee attitude
+
+## Flee animals run (twice their speed) directly away from the player once the player comes within
+## the aggro range, for `aggro_tiles` tiles. Running off the edge of the map removes them. A
+## gunshot within aggro + SHOT_EXTRA_TILES tiles makes them run too, after SHOT_DELAY seconds.
+const SHOT_EXTRA_TILES := 4.0
+const SHOT_DELAY := 1.0
+
+var _fleeing := false
+var _flee_dir := Vector2.RIGHT
+var _flee_left := 0.0
+var _flee_delay := 0.0
+var _flee_from := Vector2.ZERO
+
+
+## Called for every gunshot (see Projectile.fire).
+func on_gunshot(origin: Vector2, shooter: Node) -> void:
+	if disposition != "flee" or hp <= 0 or shooter == self or _fleeing or _flee_delay > 0.0:
+		return
+	if global_position.distance_to(origin) > (aggro_tiles + SHOT_EXTRA_TILES) * Weapons.TILE:
+		return
+	_flee_delay = SHOT_DELAY
+	_flee_from = origin
+
+
+func _start_flee(from: Vector2) -> void:
+	var away := global_position - from
+	_flee_dir = away.normalized() if away.length() > 0.5 else Vector2.from_angle(_rng.randf() * TAU)
+	_flee_left = aggro_tiles * Weapons.TILE
+	_fleeing = true
+	_face(_flee_dir)
+
+
+func _map_rect() -> Rect2:
+	var p := get_tree().get_first_node_in_group("player")
+	var sz := Vector2(2048, 1728)
+	if p != null and p.get("map_size") != null:
+		sz = p.get("map_size")
+	return Rect2(Vector2.ZERO, sz)
+
+
+func _flee_process(player: Node2D, delta: float) -> void:
+	if hp <= 0:
+		return
+	if _flee_delay > 0.0:  # heard a shot: freeze for a moment, then bolt
+		_flee_delay -= delta
+		if _flee_delay <= 0.0:
+			_start_flee(_flee_from)
+		return
+	if not _fleeing:
+		if is_instance_valid(player) and int(player.get("hp")) > 0 \
+				and global_position.distance_to(player.global_position) <= aggro_tiles * Weapons.TILE:
+			_start_flee(player.global_position)
+		else:
+			_wander_step(delta)
+		return
+	var step := minf(_speed() * 2.0 * delta, _flee_left)
+	if not _map_rect().grow(-2.0).has_point(global_position + _flee_dir * (step + 2.0)):
+		queue_free()  # ran off the edge of the map
+		return
+	if step <= 0.0 or not _move(_flee_dir, step):
+		_fleeing = false  # covered the distance, or boxed in
+		_target = position
+		_wait = 0.5
+		return
+	_flee_left -= step
+	if _flee_left <= 0.0:
+		_fleeing = false
+		_target = position
+		_wait = 1.0
 
 
 ## The range this animal attacks from: its aggro range, or PROVOKED_RANGE once it has been hurt.
@@ -276,6 +351,14 @@ func _clear_to(to: Vector2) -> bool:
 func take_damage(amount: int, from: Node) -> void:
 	if hp <= 0:
 		return
+	if disposition == "flee":  # wounded fleeing animals keep running instead of turning on the player
+		super(amount, from)
+		if hp > 0:
+			disposition = "flee"
+			alerted = false
+			_flee_delay = 0.0
+			_start_flee((from as Node2D).global_position if is_instance_valid(from) and from is Node2D else global_position - _facing)
+		return
 	_provoked = true
 	_chasing = true
 	if is_instance_valid(from) and from is Node2D:
@@ -321,6 +404,8 @@ func _draw() -> void:
 			_draw_snake(s, body, dark)
 		"rat":
 			_draw_rat(s, body, dark, light, wag)
+		"deer":
+			_draw_deer(s, body)
 		_:
 			_draw_quadruped(s, body, dark, light, wag)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -332,6 +417,65 @@ func _draw() -> void:
 		var y := -16.0 * s - 2.0
 		draw_rect(Rect2(Vector2(-w * 0.5, y), Vector2(w, 3)), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(Vector2(-w * 0.5, y), Vector2(w * float(hp) / float(max_hp), 3)), Color(0.9, 0.25, 0.2))
+
+
+## Low-poly deer (flat-shaded facets, like the rat): a long angular body with a lit back and a
+## shaded flank, a pointed tail, a narrow head and cream branching antlers. Facing +x, scaled by `s`.
+## Light comes from -y, so the +y side is darker.
+func _draw_deer(s: float, body: Color) -> void:
+	var hi := body.lightened(0.12)
+	var shade := body.darkened(0.2)
+	var deep := body.darkened(0.4)
+	var horn := Color("e6d6ae")
+	var horn_dark := Color("c4b184")
+	var eye := Color.BLACK
+	var step := sin(_phase) * 2.0
+
+	# Hooves: little dark diamonds under the body, stepping while it walks.
+	for sy in [-1.0, 1.0]:
+		for fx in [7.0, -8.0]:
+			var c := Vector2(fx + step * sy * (1.0 if fx > 0.0 else -1.0), 6.6 * sy)
+			draw_colored_polygon(_pts(s, [c + Vector2(-1.8, 0), c + Vector2(0, -1.3), c + Vector2(1.8, 0), c + Vector2(0, 1.3)]), deep)
+
+	# Tail: a small point at the rump.
+	draw_colored_polygon(_pts(s, [Vector2(-13, -1.6), Vector2(-17.5, 0), Vector2(-13, 1.6)]), hi)
+
+	# Body: rump, narrower waist, broad chest.
+	var body_shape := [Vector2(-13, -2.6), Vector2(-10, -5.4), Vector2(-4, -5.0), Vector2(2, -6.2),
+			Vector2(9, -5.4), Vector2(11, -2.6), Vector2(11, 2.6), Vector2(9, 5.4), Vector2(2, 6.2),
+			Vector2(-4, 5.0), Vector2(-10, 5.4), Vector2(-13, 2.6)]
+	draw_colored_polygon(_pts(s, body_shape), body)
+	draw_colored_polygon(_pts(s, [Vector2(-10, -5.4), Vector2(-4, -5.0), Vector2(2, -6.2), Vector2(9, -5.4),
+			Vector2(11, -2.6), Vector2(0, -1.0), Vector2(-11, -1.6), Vector2(-13, -2.6)]), hi)
+	draw_colored_polygon(_pts(s, [Vector2(-13, 2.6), Vector2(-10, 5.4), Vector2(-4, 5.0), Vector2(2, 6.2),
+			Vector2(9, 5.4), Vector2(11, 2.6), Vector2(0, 1.4), Vector2(-11, 1.8)]), shade)
+	draw_polyline(_pts(s, [Vector2(-12, 0), Vector2(0, 0), Vector2(10, 0)]), deep, maxf(0.9 * s, 0.8))  # spine crease
+
+	# Antlers (behind the head): a main beam sweeping out and back, with tines pointing outward.
+	for sy in [-1.0, 1.0]:
+		var base := Vector2(12.5, 1.6 * sy)
+		var beam: Array = [base, Vector2(11.0, 6.0 * sy), Vector2(7.5, 10.5 * sy), Vector2(4.0, 14.0 * sy)]
+		var w := maxf(1.5 * s, 1.0)
+		for i in beam.size() - 1:
+			draw_line((beam[i] as Vector2) * s, (beam[i + 1] as Vector2) * s, horn, w * (1.0 - 0.18 * i))
+		# Tines: [point on beam, tip]
+		for t in [[1, Vector2(15.0, 8.5 * sy)], [2, Vector2(13.0, 13.0 * sy)], [2, Vector2(5.0, 8.0 * sy)], [3, Vector2(1.5, 18.0 * sy)]]:
+			var from: Vector2 = beam[t[0]]
+			draw_line(from * s, (t[1] as Vector2) * s, horn_dark, maxf(1.0 * s, 0.8))
+
+	# Head: a narrow wedge with a lit top facet and a shaded lower facet, dark nose tip.
+	var head := [Vector2(10, -3.2), Vector2(16, -2.8), Vector2(22, -0.8), Vector2(22.5, 0), Vector2(22, 0.8),
+			Vector2(16, 2.8), Vector2(10, 3.2)]
+	draw_colored_polygon(_pts(s, head), body)
+	draw_colored_polygon(_pts(s, [Vector2(10, -3.2), Vector2(16, -2.8), Vector2(22.5, 0), Vector2(12, 0)]), hi)
+	draw_colored_polygon(_pts(s, [Vector2(10, 3.2), Vector2(16, 2.8), Vector2(22.5, 0), Vector2(12, 0.4)]), shade)
+	draw_colored_polygon(_pts(s, [Vector2(20.5, -1.0), Vector2(23, 0), Vector2(20.5, 1.0)]), Color("1a1410"))  # nose
+	# Ears
+	for sy in [-1.0, 1.0]:
+		draw_colored_polygon(_pts(s, [Vector2(11, 3.0 * sy), Vector2(9.5, 6.2 * sy), Vector2(13.2, 4.2 * sy)]), deep)
+	# Eyes
+	for sy in [-1.0, 1.0]:
+		draw_circle(Vector2(15.5, 2.3 * sy) * s, 0.8 * s, eye)
 
 
 func _draw_quadruped(s: float, body: Color, dark: Color, light: Color, wag: float) -> void:

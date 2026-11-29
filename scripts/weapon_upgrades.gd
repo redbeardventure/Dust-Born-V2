@@ -11,6 +11,8 @@ const STATS := {
 	"damage": {"label": "Damage", "step": 0.10},   # +10% damage per level
 	"reload": {"label": "Reload speed", "step": 0.10},  # -10% reload time per level
 	"delay": {"label": "Shot delay", "step": 0.10},     # -10% time between shots per level
+	"accuracy": {"label": "Accuracy", "step": 0.10},    # -10% spread per level
+	"range": {"label": "Range", "step": 0.10},          # +10% range per level
 }
 
 
@@ -36,3 +38,13 @@ static func reload_mul(upgrades: Dictionary, weapon: String) -> float:
 ## Multiplier on the time between shots (smaller = faster).
 static func delay_mul(upgrades: Dictionary, weapon: String) -> float:
 	return 1.0 - level(upgrades, weapon, "delay") * float(STATS["delay"]["step"])
+
+
+## Multiplier on the shot spread (smaller = tighter groups).
+static func spread_mul(upgrades: Dictionary, weapon: String) -> float:
+	return 1.0 - level(upgrades, weapon, "accuracy") * float(STATS["accuracy"]["step"])
+
+
+## Multiplier on how far a shot travels.
+static func range_mul(upgrades: Dictionary, weapon: String) -> float:
+	return 1.0 + level(upgrades, weapon, "range") * float(STATS["range"]["step"])
