@@ -2200,11 +2200,14 @@ func _update_auto_target() -> void:
 		return
 	var best: Node2D = null
 	var best_d := reach
+	var rend := get_tree().get_first_node_in_group("map_renderer") as MapRenderer
 	for n in get_tree().get_nodes_in_group("npcs"):
 		var npc := n as Node2D
 		if npc == null or not is_instance_valid(npc) or npc.is_queued_for_deletion() \
 				or int(npc.get("hp")) <= 0 or npc.get("disposition") != "hostile" or _auto_skip.has(npc):
 			continue
+		if rend != null and rend.is_unexplored_building(npc.global_position):
+			continue  # inside a building that hasn't been opened or looked into yet
 		var d := global_position.distance_to(npc.global_position)
 		if d <= best_d:
 			best_d = d

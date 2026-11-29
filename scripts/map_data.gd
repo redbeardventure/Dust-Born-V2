@@ -11,7 +11,7 @@ extends RefCounted
 ##   npcs:     [{name, pos, weapon, loot, disposition, patrol: PackedVector2Array, bounty?: bool}]
 ##             (bounty only on hostile NPCs: killing every bounty wins the play-test)
 ##             guard?: bool, guard_dir?: float degrees (0 = east, 90 = south): stands and faces that way
-##   openings: [{kind: "door"|"window", pos, rot, width, thick}]   (sit in a wall; the wall is cut open there)
+##   openings: [{kind: "door"|"batwing"|"window", pos, rot, width, thick}]   (sit in a wall; the wall is cut open there)
 ##   polygons of type "destination" are the map objective: coins?: int (purse needed to finish),
 ##             bounties?: bool (every bounty must be dead first). Walking into one completes the map.
 ##   roofs:    [{type (key of ROOFS), points: PackedVector2Array}]   (drawn above everything)
@@ -97,7 +97,7 @@ static var TERRAIN: Dictionary = {
 	"wood_deck": {"label": "Wood: wide deck", "a": Color("5c3b21"), "b": Color("84582f"), "freq": 0.03, "outline": Color(0.1, 0.06, 0.03, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": false, "cracks": true, "speckle": 0.0},
 	"wood_braced": {"label": "Wood: braced beams", "a": Color("3a2818"), "b": Color("523a22"), "freq": 0.05, "outline": Color(0.05, 0.03, 0.02, 0.9), "blocks_scatter": true, "planks": false, "cross": 64, "speckle": 0.02},
 	"dark": {"label": "Dark floor", "a": Color("3a342e"), "b": Color("524a41"), "freq": 0.04, "outline": Color(0.08, 0.07, 0.06, 0.7), "blocks_scatter": true, "planks": false, "speckle": 0.04},
-	"carpet": {"label": "Carpet", "a": Color("2a6f35"), "b": Color("3d9448"), "freq": 0.08, "outline": Color(0.85, 0.7, 0.3, 0.9), "blocks_scatter": true, "planks": false, "speckle": 0.0},
+	"carpet": {"label": "Carpet", "a": Color("2a6f35"), "b": Color("3d9448"), "freq": 0.08, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.0},
 	"water": {"label": "Water", "a": Color("2a5f70"), "b": Color("3f8696"), "freq": 0.03, "outline": Color(0.1, 0.2, 0.25, 0.8), "blocks_scatter": true, "planks": false, "speckle": 0.0},
 	"shadow": {"label": "Overlay: shadow", "a": Color(0, 0, 0, 0.25), "b": Color(0, 0, 0, 0.45), "freq": 0.01, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.0},
 	"moss": {"label": "Overlay: moss", "a": Color(0.25, 0.45, 0.1, 0.3), "b": Color(0.45, 0.65, 0.2, 0.5), "freq": 0.04, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.0},
@@ -110,6 +110,11 @@ static var TERRAIN: Dictionary = {
 	"dock_weathered": {"label": "Wood: weathered dock", "a": Color("6b5638"), "b": Color("8f7852"), "freq": 0.05, "outline": Color(0.1, 0.08, 0.06, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": false, "cracks": true, "speckle": 0.01},
 	"dock_vertical": {"label": "Wood: weathered dock (vertical)", "a": Color("6b5638"), "b": Color("8f7852"), "freq": 0.05, "outline": Color(0.1, 0.08, 0.06, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "cracks": true, "speckle": 0.01},
 	"driftwood": {"label": "Wood: bleached driftwood", "a": Color("9a8f80"), "b": Color("c0b6a2"), "freq": 0.05, "outline": Color(0.2, 0.18, 0.15, 0.7), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": true, "speckle": 0.01},
+	# --- stairs (top-down view of a flight of steps; steps = tread depth px, divides 256; vertical = treads run up/down, so the flight climbs left-right) ---
+	"stairs_wood": {"label": "Stairs: wood (horizontal)", "a": Color("6a4526"), "b": Color("8a6038"), "freq": 0.05, "outline": Color(0.08, 0.05, 0.03, 0.9), "blocks_scatter": true, "planks": false, "steps": 32, "vertical": false, "grain": true, "speckle": 0.0},
+	"stairs_wood_v": {"label": "Stairs: wood (vertical)", "a": Color("6a4526"), "b": Color("8a6038"), "freq": 0.05, "outline": Color(0.08, 0.05, 0.03, 0.9), "blocks_scatter": true, "planks": false, "steps": 32, "vertical": true, "grain": true, "speckle": 0.0},
+	"stairs_stone": {"label": "Stairs: stone (horizontal)", "a": Color("77746c"), "b": Color("9a968c"), "freq": 0.06, "outline": Color(0.12, 0.11, 0.1, 0.9), "blocks_scatter": true, "planks": false, "steps": 32, "vertical": false, "speckle": 0.05},
+	"stairs_stone_v": {"label": "Stairs: stone (vertical)", "a": Color("77746c"), "b": Color("9a968c"), "freq": 0.06, "outline": Color(0.12, 0.11, 0.1, 0.9), "blocks_scatter": true, "planks": false, "steps": 32, "vertical": true, "speckle": 0.05},
 	# --- stone and plaster ---
 	"stone_pebbles": {"label": "Stone: river pebbles", "a": Color("3c3b38"), "b": Color("a9a69e"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "stones": {"grid": 24, "ar": 1.15, "grout": 1.0, "round": 3.0}, "tones": [Color("8d8b86"), Color("a5a29a"), Color("75736e"), Color("b3aea3"), Color("6a6963"), Color("968f84")]},
 	"stone_rough": {"label": "Stone: rough fieldstone", "a": Color("3a312c"), "b": Color("a58f80"), "freq": 0.07, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "stones": {"grid": 16, "ar": 1.0, "grout": 1.5, "round": 1.5}, "tones": [Color("8e8179"), Color("a4917f"), Color("7c716b"), Color("b09c8c"), Color("9a8a82"), Color("85796f")]},
@@ -125,8 +130,8 @@ static var TERRAIN: Dictionary = {
 	"river": {"label": "River", "a": Color("6d7e8e"), "b": Color("9fb0bd"), "freq": 0.02, "outline": Color(0.2, 0.25, 0.3, 0.6), "blocks_scatter": true, "planks": false, "speckle": 0.0},
 	"train_wood": {"label": "Train: wood floor", "a": Color("7a5430"), "b": Color("a07a48"), "freq": 0.03, "outline": Color(0.1, 0.07, 0.04, 0.8), "blocks_scatter": true, "planks": true, "speckle": 0.0},
 	"train_black": {"label": "Train: dark floor", "a": Color("1a1715"), "b": Color("2b2724"), "freq": 0.05, "outline": Color(0, 0, 0, 0.9), "blocks_scatter": true, "planks": false, "speckle": 0.0},
-	"train_blue": {"label": "Train: blue carpet", "a": Color("2f5f9a"), "b": Color("4a82c0"), "freq": 0.03, "outline": Color(0.1, 0.12, 0.2, 0.9), "blocks_scatter": true, "planks": false, "speckle": 0.0},
-	"train_red": {"label": "Train: red upholstery", "a": Color("a8283a"), "b": Color("cc3d4c"), "freq": 0.06, "outline": Color(0.25, 0.04, 0.06, 0.9), "blocks_scatter": true, "planks": false, "speckle": 0.0},
+	"train_blue": {"label": "Train: blue carpet", "a": Color("2f5f9a"), "b": Color("4a82c0"), "freq": 0.03, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.0},
+	"train_red": {"label": "Train: red upholstery", "a": Color("a8283a"), "b": Color("cc3d4c"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.0},
 	"steel": {"label": "Train: steel deck", "a": Color("59606b"), "b": Color("7d8590"), "freq": 0.05, "outline": Color(0.1, 0.11, 0.13, 0.9), "blocks_scatter": true, "planks": false, "speckle": 0.05},
 	# --- desert ruins theme ---
 	"sand": {"label": "Sand", "a": Color("c9a468"), "b": Color("e0c58a"), "freq": 0.02, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.05},
@@ -157,7 +162,7 @@ static var TERRAIN: Dictionary = {
 	"trail_dust": {"label": "Trail dust", "a": Color("847a6a"), "b": Color("a39883"), "freq": 0.025, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.09},
 	"wagon_ruts": {"label": "Wagon ruts (packed dirt)", "a": Color("6b5c45"), "b": Color("88785a"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.1},
 	"wagon_boards": {"label": "Wagon: floor boards", "a": Color("6e4727"), "b": Color("93673b"), "freq": 0.04, "outline": Color(0.09, 0.05, 0.02, 0.9), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "speckle": 0.01},
-	"wagon_rug": {"label": "Wagon: green rug", "a": Color("2c5446"), "b": Color("3d6f5d"), "freq": 0.07, "outline": Color(0.8, 0.65, 0.3, 0.9), "blocks_scatter": true, "planks": false, "speckle": 0.0},
+	"wagon_rug": {"label": "Wagon: green rug", "a": Color("2c5446"), "b": Color("3d6f5d"), "freq": 0.07, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.0},
 	# --- burning village theme ---
 	"scorched_earth": {"label": "Burnt: scorched earth", "a": Color("2a1f17"), "b": Color("4d3826"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.08},
 	"ash": {"label": "Burnt: ash and soot", "a": Color("3a3836"), "b": Color("6a6764"), "freq": 0.04, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.1},
@@ -177,7 +182,7 @@ static var THEMES: Dictionary = {
 		"background": "grass",
 		"ambient": Color(0.62, 0.64, 0.72),
 		"terrain": ["grass", "grass_dark", "dirt", "stone", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "wood_braced", "wood_vertical", "canvas_red", "dark", "carpet", "water", "shadow", "moss", "blood"],
-		"props": ["weapon", "tree", "bush", "rock", "barrel", "crate", "table", "well", "torch", "fireplace"],
+		"props": ["weapon", "tree", "bush", "rock", "barrel", "crate", "table", "round_table", "well", "torch", "fireplace"],
 	},
 	"train": {
 		"label": "Train / Rail yard",
@@ -191,7 +196,7 @@ static var THEMES: Dictionary = {
 		"background": "sand",
 		"ambient": Color(0.95, 0.88, 0.76),
 		"terrain": ["sand", "sand_dune", "sandstone", "ruin_tile", "oasis", "stone", "dark", "wood_planks_light", "driftwood", "canvas_red", "shadow"],
-		"props": ["weapon", "cactus", "palm", "pillar", "broken_pillar", "rubble", "rock", "crate", "barrel", "table", "torch"],
+		"props": ["weapon", "cactus", "palm", "pillar", "broken_pillar", "rubble", "rock", "crate", "barrel", "table", "round_table", "torch"],
 		"scatter": ["cactus", "rock", "rubble"],
 	},
 	"snow": {
@@ -199,7 +204,7 @@ static var THEMES: Dictionary = {
 		"background": "snow",
 		"ambient": Color(0.72, 0.8, 0.95),
 		"terrain": ["snow", "snow_deep", "ice", "frozen_dirt", "icy_water", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "stone", "shadow"],
-		"props": ["weapon", "pine", "snowdrift", "snowman", "campfire", "stump", "rock", "crate", "barrel", "table", "torch"],
+		"props": ["weapon", "pine", "snowdrift", "snowman", "campfire", "stump", "rock", "crate", "barrel", "table", "round_table", "torch"],
 		"scatter": ["pine", "rock", "snowdrift"],
 	},
 	"town": {
@@ -207,7 +212,7 @@ static var THEMES: Dictionary = {
 		"background": "grass",
 		"ambient": Color(0.86, 0.86, 0.9),
 		"terrain": ["grass", "grass_dark", "dirt", "cobble", "plaza", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "wood_braced", "wood_vertical", "dock_weathered", "dock_vertical", "canvas_red", "stone", "carpet", "water", "shadow"],
-		"props": ["weapon", "stall", "fountain", "lamppost", "cart", "haybale", "well", "tree", "bush", "barrel", "crate", "table", "torch", "fireplace", "rock"],
+		"props": ["weapon", "stall", "fountain", "lamppost", "cart", "haybale", "well", "tree", "bush", "barrel", "crate", "table", "round_table", "torch", "fireplace", "rock"],
 		"scatter": ["tree", "rock", "bush"],
 	},
 	"coast": {
@@ -215,7 +220,7 @@ static var THEMES: Dictionary = {
 		"background": "ocean",
 		"ambient": Color(0.82, 0.86, 0.95),
 		"terrain": ["ocean", "lagoon", "sand", "cliff", "stone", "plaza", "wood", "dark", "sewer", "deck_ship", "dock_weathered", "dock_vertical", "driftwood", "wood_vertical", "canvas_red", "shadow"],
-		"props": ["weapon", "palm", "rock", "crate", "barrel", "table", "lamppost", "torch", "bush"],
+		"props": ["weapon", "palm", "rock", "crate", "barrel", "table", "round_table", "lamppost", "torch", "bush"],
 		"scatter": ["rock", "palm"],
 	},
 	"swamp": {
@@ -243,7 +248,7 @@ static var THEMES: Dictionary = {
 		"background": "burnt_grass",
 		"ambient": Color(0.62, 0.52, 0.5),
 		"terrain": ["burnt_grass", "scorched_earth", "ash", "embers_ground", "lava_cracks", "dirt", "grass_dark", "charred_planks", "burning_planks", "scorched_stone", "wood", "wood_worn", "wood_planks_dark", "stone", "cobble", "shadow", "blood"],
-		"props": ["weapon", "building_fire", "small_fire", "burning_barrel", "charred_beams", "ash_pile", "burnt_tree", "rubble", "smoke", "wisp_smoke", "barrel", "crate", "cart", "haybale", "well", "table", "torch", "rock", "bush"],
+		"props": ["weapon", "building_fire", "small_fire", "burning_barrel", "charred_beams", "ash_pile", "burnt_tree", "rubble", "smoke", "wisp_smoke", "barrel", "crate", "cart", "haybale", "well", "table", "round_table", "torch", "rock", "bush"],
 		"scatter": ["burnt_tree", "ash_pile", "rubble", "small_fire"],
 	},
 }
@@ -291,6 +296,9 @@ static var PROPS: Dictionary = {
 	"barrel": {"defence": 0.35, "low": true, "label": "Barrel", "radius": 14.0, "solid": 12.0},
 	"crate": {"defence": 0.50, "low": true, "label": "Crate", "radius": 18.0, "solid": 16.0},
 	"table": {"defence": 0.40, "low": true, "label": "Table", "radius": 40.0, "solid": 30.0},
+	"round_table": {"defence": 0.40, "low": true, "label": "Round table", "radius": 36.0, "solid": 30.0},
+	# Wooden chair, backrest toward -Y (rotate it to face a table).
+	"chair": {"defence": 0.20, "low": true, "label": "Chair", "radius": 14.0, "solid": 0.0, "rect": Vector2(22, 22)},
 	"well": {"defence": 0.70, "label": "Well", "radius": 36.0, "solid": 34.0},
 	# light = {r: radius, c: color, e: energy}; props with it emit a flickering light
 	"torch": {"label": "Torch (light)", "radius": 10.0, "solid": 0.0, "light": {"r": 240.0, "c": Color(1.0, 0.62, 0.3), "e": 1.1}},
@@ -438,6 +446,7 @@ static func new_animal(species: String = ANIMAL_DEFAULT, pos: Vector2 = Vector2.
 ## Wall openings: key -> [label, default width]
 const OPENING_KINDS := {
 	"door": ["Door", 48.0],
+	"batwing": ["Batwing", 56.0],
 	"window": ["Window", 64.0],
 }
 
@@ -682,6 +691,28 @@ static func get_texture(type: String) -> Texture2D:
 					c = c.darkened(0.5)
 				elif absi(lx - ly) < 2 or absi(lx + ly - (cs - 1)) < 2:
 					c = c.darkened(0.4)
+			elif def.has("steps"):
+				# Stairs seen from above: a row of treads. Each one has a dark seam where the riser
+				# drops away, a bright nosing on its front edge, then a tread that darkens toward
+				# the next step up (shadowed by it).
+				var sd: int = def["steps"]
+				var svert: bool = def.get("vertical", false)
+				var su := x if svert else y   # across the treads
+				var sw2 := y if svert else x  # along a tread
+				var sstep := su / sd
+				var sp := su % sd
+				c = c.lightened(0.04 * float(sstep % 3))  # each step a touch different
+				if def.get("grain", false):
+					if sw2 % 64 < 1 and sp > 3:
+						c = c.darkened(0.35)  # board end joints
+					elif (sp * 3 / sd) != ((sp - 1) * 3 / sd) and sp > 3:
+						c = c.darkened(0.2)  # seams between the boards of a tread
+				if sp < 2:
+					c = c.darkened(0.6)  # seam under the nosing
+				elif sp < 5:
+					c = c.lightened(0.3 - 0.06 * float(sp - 2))  # lit nosing
+				elif sp >= sd - 8:
+					c = c.darkened(0.08 * float(sp - (sd - 8) + 1) * 0.6 + 0.1)  # shadow cast by the next step
 			elif def.has("chimney"):
 				# Chimney top: dark grey masonry rim around a black flue opening.
 				var rim := int(256.0 * float(def["chimney"]))

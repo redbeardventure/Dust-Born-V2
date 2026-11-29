@@ -868,7 +868,9 @@ func rebuild_openings() -> void:
 	_clear(_openings)
 	for o in data.get("openings", []):
 		var node := OpeningNode.new()
-		node.kind = str(o["kind"])
+		var okind := str(o["kind"])
+		node.batwing = okind == "batwing"
+		node.kind = "door" if node.batwing else okind  # a batwing is a door with two leaves
 		node.width = float(o["width"])
 		node.thick = float(o["thick"])
 		node.physics = physics_enabled
@@ -1424,6 +1426,15 @@ func update_roof_fade(pos: Vector2, delta: float) -> void:
 		var node: Node2D = item["node"]
 		node.modulate.a = a
 		node.visible = a > 0.01
+
+
+## True when `p` is under a roof that is still mostly covering the building (not yet opened,
+## entered or looked into), i.e. the inside has not been explored.
+func is_unexplored_building(p: Vector2) -> bool:
+	for item in _roof_items:
+		if float(item["alpha"]) > 0.5 and Geometry2D.is_point_in_polygon(p, item["pts"]):
+			return true
+	return false
 
 
 ## How close (px) the player must be to a window for its building's roof to lift.

@@ -8,6 +8,7 @@ extends Node2D
 const SWING := 1.6  # radians a door leaf swings when opened (~92 degrees)
 
 var kind := "door"
+var batwing := false  # door style: two half-width leaves, hinged at either side of the doorway
 var width := 48.0
 var thick := 12.0
 var physics := false  # build collision (play-test only)
@@ -26,6 +27,8 @@ var _shape: CollisionShape2D
 var _occluder: LightOccluder2D
 var _leaf_body: StaticBody2D  # the swung-open door leaf; solid only while the door is open
 var _leaf_shape: CollisionShape2D
+var _leaf_body2: StaticBody2D  # batwing only: the right-hand leaf
+var _leaf_shape2: CollisionShape2D
 var _badge: Node2D            # clickable marker drawn above the roof, just outside the building
 var _badge_side := 0.0        # -1 / +1: which side of the wall is outside the roof (0 = no roof, no badge)
 
@@ -55,16 +58,28 @@ func _ready() -> void:
 		add_child(body)
 		if kind == "door":
 			# The open leaf stands across the doorway's side, so it blocks walking (layer 1, like walls).
+			var leaf_len := _leaf_len()
 			_leaf_body = StaticBody2D.new()
 			_leaf_body.position = Vector2(-width * 0.5 + 1.0, 0)  # hinge
 			_leaf_shape = CollisionShape2D.new()
 			var ls := RectangleShape2D.new()
-			ls.size = Vector2(width - 2.0, t * 0.76)
+			ls.size = Vector2(leaf_len, t * 0.76)
 			_leaf_shape.shape = ls
-			_leaf_shape.position = Vector2((width - 2.0) * 0.5, 0)
+			_leaf_shape.position = Vector2(leaf_len * 0.5, 0)
 			_leaf_shape.disabled = true
 			_leaf_body.add_child(_leaf_shape)
 			add_child(_leaf_body)
+			if batwing:
+				_leaf_body2 = StaticBody2D.new()
+				_leaf_body2.position = Vector2(width * 0.5 - 1.0, 0)  # right-hand hinge
+				_leaf_shape2 = CollisionShape2D.new()
+				var ls2 := RectangleShape2D.new()
+				ls2.size = Vector2(leaf_len, t * 0.76)
+				_leaf_shape2.shape = ls2
+				_leaf_shape2.position = Vector2(-leaf_len * 0.5, 0)
+				_leaf_shape2.disabled = true
+				_leaf_body2.add_child(_leaf_shape2)
+				add_child(_leaf_body2)
 		_badge = Node2D.new()
 		_badge.z_index = BADGE_Z
 		_badge.visible = false
@@ -75,6 +90,11 @@ func _ready() -> void:
 
 func _t() -> float:
 	return maxf(thick, 10.0)
+
+
+## Length of one door leaf: the whole doorway for a normal door, a bit under half for a batwing pair.
+func _leaf_len() -> float:
+	return width * 0.5 - 1.5 if batwing else width - 2.0
 
 
 ## Called by the map renderer once it knows which side of the wall is outside the roof:
@@ -212,6 +232,9 @@ func _set_solid(solid: bool) -> void:
 		# The open leaf blocks at its final resting angle, so path-finding sees it straight away.
 		_leaf_body.rotation = clampf(_target, -SWING, SWING)
 		_leaf_shape.set_deferred("disabled", solid)
+	if _leaf_body2 != null:
+		_leaf_body2.rotation = -clampf(_target, -SWING, SWING)  # mirrored: swings the same way as the left leaf
+		_leaf_shape2.set_deferred("disabled", solid)
 	if _badge != null:
 		_badge.queue_redraw()
 	if _occluder != null:
@@ -258,18 +281,34 @@ func _draw_door() -> void:
 	var edge := Color(0.1, 0.07, 0.04, 0.95)
 	# Floor strip under the doorway, visible once the leaf has swung away.
 	draw_rect(Rect2(-w * 0.5, -t * 0.5, w, t), Color(0.22, 0.16, 0.1))
-	# Door leaf, hinged at the left end.
-	draw_set_transform(Vector2(-w * 0.5 + 1.0, 0), _angle, Vector2.ONE)
-	var leaf := Rect2(0, -t * 0.38, w - 2.0, t * 0.76)
-	draw_rect(Rect2(leaf.position + Vector2(1.5, 2.5), leaf.size), MapData.shadow_color(0.3))
-	draw_rect(leaf, wood)
-	draw_rect(Rect2(leaf.position, Vector2(leaf.size.x, leaf.size.y * 0.4)), wood_hi)
-	for i in range(1, 4):
-		var x := leaf.size.x * float(i) / 4.0
-		draw_line(Vector2(x, leaf.position.y), Vector2(x, leaf.end.y), Color(edge, 0.55), 1.0)
-	draw_rect(leaf, edge, false, 1.5)
-	draw_circle(Vector2(leaf.size.x - 7.0, 0), 1.8, Color("d8b04a"))  # handle
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if batwing:
+		# Two short saloon-style leaves, each hinged at its own side of the doorway.
+		var leaf_len := _leaf_len()
+		var slat := Color("a07848")
+		for sx in [-1.0, 1.0]:
+			draw_set_transform(Vector2(sx * (w * 0.5 - 1.0), 0), _angle * -sx, Vector2(-sx, 1.0))
+			var bl := Rect2(0, -t * 0.38, leaf_len, t * 0.76)
+			draw_rect(Rect2(bl.position + Vector2(1.5, 2.5), bl.size), MapData.shadow_color(0.3))
+			draw_rect(bl, slat)
+			draw_rect(Rect2(bl.position, Vector2(bl.size.x, bl.size.y * 0.4)), wood_hi)
+			for i in range(1, 5):  # louvre slats
+				var lx := bl.size.x * float(i) / 5.0
+				draw_line(Vector2(lx, bl.position.y), Vector2(lx, bl.end.y), Color(edge, 0.7), 1.2)
+			draw_rect(bl, edge, false, 1.5)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		# Door leaf, hinged at the left end.
+		draw_set_transform(Vector2(-w * 0.5 + 1.0, 0), _angle, Vector2.ONE)
+		var leaf := Rect2(0, -t * 0.38, w - 2.0, t * 0.76)
+		draw_rect(Rect2(leaf.position + Vector2(1.5, 2.5), leaf.size), MapData.shadow_color(0.3))
+		draw_rect(leaf, wood)
+		draw_rect(Rect2(leaf.position, Vector2(leaf.size.x, leaf.size.y * 0.4)), wood_hi)
+		for i in range(1, 4):
+			var x := leaf.size.x * float(i) / 4.0
+			draw_line(Vector2(x, leaf.position.y), Vector2(x, leaf.end.y), Color(edge, 0.55), 1.0)
+		draw_rect(leaf, edge, false, 1.5)
+		draw_circle(Vector2(leaf.size.x - 7.0, 0), 1.8, Color("d8b04a"))  # handle
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Door frame posts at both ends.
 	for sx in [-1.0, 1.0]:
 		var post := Rect2(Vector2(sx * w * 0.5 - 2.5, -t * 0.5 - 1.0), Vector2(5.0, t + 2.0))

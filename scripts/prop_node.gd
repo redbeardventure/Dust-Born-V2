@@ -241,6 +241,10 @@ func _draw() -> void:
 			_draw_crate()
 		"table":
 			_draw_table()
+		"round_table":
+			_draw_round_table()
+		"chair":
+			_draw_chair()
 		"well":
 			_draw_well(rng)
 		"torch":
@@ -417,6 +421,55 @@ func _draw_table() -> void:
 	for x in [-26.0, -8.0, 10.0, 26.0]:
 		draw_circle(Vector2(x, -8.0), 5.0, Color("d9d2c0"))
 		draw_circle(Vector2(x + 2.0, 9.0), 4.0, Color("b8453a"))
+
+
+func _draw_round_table() -> void:
+	draw_circle(_u(Vector2(5, 7)), 36.0, MapData.shadow_color(0.3))
+	draw_circle(Vector2.ZERO, 36.0, Color("8a6034"))
+	for r in [30.0, 14.0]:  # planks seen as rings
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 32, Color("5e4023"), 1.0)
+	draw_arc(Vector2.ZERO, 36.0, 0.0, TAU, 40, Color("2b1a0b"), 2.5)
+	# A poker hand (two fanned cards) in front of each of four seats, facing the middle.
+	for i in 4:
+		var a := TAU * float(i) / 4.0 + 0.4
+		var spot := Vector2(cos(a), sin(a)) * 22.0
+		for k in 2:
+			var fan := (float(k) - 0.5) * 0.45
+			draw_set_transform(spot, a + PI * 0.5 + fan, Vector2.ONE)
+			var card := Rect2(-4.0, -5.5, 8.0, 11.0)
+			draw_rect(Rect2(card.position + Vector2(0.8, 1.2), card.size), Color(0, 0, 0, 0.25))
+			draw_rect(card, Color("f2ecdc"))
+			draw_rect(card, Color("2b1a0b"), false, 1.0)
+			var pip := Color("b8302a") if (i + k) % 2 == 0 else Color("1c1c1e")
+			draw_circle(Vector2(0, -0.5), 1.6, pip)
+			draw_circle(Vector2(-2.4, -3.8), 0.8, pip)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Cash heaped in the middle: a few green notes with a band, and some coins.
+	for j in 3:
+		draw_set_transform(Vector2(float(j) * 0.8, float(j) * -0.8), -0.5 + float(j) * 0.55, Vector2.ONE)
+		var note := Rect2(-8.0, -4.0, 16.0, 8.0)
+		draw_rect(note, Color("5f9a5a") if j % 2 == 0 else Color("4f8a50"))
+		draw_rect(note, Color("1f3a20"), false, 1.0)
+		draw_rect(Rect2(-1.5, -4.0, 3.0, 8.0), Color("d8d2a0", 0.8))  # paper band
+		draw_circle(Vector2.ZERO, 1.4, Color("1f3a20", 0.7))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for cp in [Vector2(7, 5), Vector2(9.5, 3), Vector2(-8, 6)]:
+		draw_circle(cp, 2.4, Color("d8b04a"))
+		draw_arc(cp, 2.4, 0.0, TAU, 10, Color("6a4a10"), 0.8)
+
+
+## Top-down wooden chair: square seat with plank lines, backrest along the -Y edge.
+func _draw_chair() -> void:
+	draw_rect(Rect2(Vector2(-11, -11) + _u(Vector2(3, 4)), Vector2(22, 22)), MapData.shadow_color(0.3))
+	draw_rect(Rect2(-10, -7, 20, 17), Color("8a6034"))
+	for y in [-2.0, 3.0]:
+		draw_line(Vector2(-10, y), Vector2(10, y), Color("5e4023"), 1.0)
+	draw_rect(Rect2(-10, -7, 20, 17), Color("2b1a0b"), false, 1.5)
+	# Backrest: a darker rail with a post at each corner.
+	draw_rect(Rect2(-11, -11, 22, 5), Color("5e4023"))
+	draw_rect(Rect2(-11, -11, 22, 5), Color("2b1a0b"), false, 1.5)
+	draw_circle(Vector2(-9, -8.5), 1.8, Color("2b1a0b"))
+	draw_circle(Vector2(9, -8.5), 1.8, Color("2b1a0b"))
 
 
 func _draw_well(rng: RandomNumberGenerator) -> void:
