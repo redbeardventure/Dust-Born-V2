@@ -21,6 +21,7 @@ const DOOR_BTN := 68.0  # diameter of the round Open / Kick / Close buttons
 var stick: TouchStick
 var _action_panel: PanelContainer  # Skip turn / End combat; only shown in combat
 var _minimap: Control
+var _reload_frame: Control  # gold border around the screen while reloading
 var _top_col: VBoxContainer  # Start combat / Untarget, beside the weapon button
 var weapon_btn: Button
 var weapon_icon: Control
@@ -56,6 +57,8 @@ const COMBAT_CARDS := [
 ## Set to true to bring back the old always-available combat cards (Dash, Aimed Shot, Quick Reload).
 ## They are hidden for now; the earned hand of cards (hand_cards.gd) replaces them.
 const SHOW_COMBAT_CARDS := false
+## Set to true to bring back the deck of earned cards at the bottom of the screen (hidden for now).
+const SHOW_HAND := false
 const CARD_GAP := 12.0
 var card_row: Control
 var cards: Array = []  # ActionCard nodes
@@ -130,6 +133,8 @@ func _process(delta: float) -> void:
 				"Move next to the target to punch" if fists else "Pick a gun first")
 		if not can_shoot:
 			player.fire_held = false  # a disabled button never sends button_up
+	if _reload_frame != null:
+		_reload_frame.visible = player.is_reloading()
 	if ammo_icons != null:
 		var gun := Weapons.is_ranged(Player.weapon)
 		var go := not player.turn_mode or (player.my_turn and player.action_left)
@@ -438,15 +443,6 @@ func _ready() -> void:
 	message_label.add_theme_constant_override("shadow_offset_y", 1)
 	message_label.modulate.a = 0.0
 	layer.add_child(message_label)
-	if not _destinations.is_empty():
-		var arrow := DestinationArrow.new()  # points at the nearest destination from the screen border
-		arrow.player = player
-		for d in _destinations:
-			var box := Rect2((d["points"] as PackedVector2Array)[0], Vector2.ZERO)
-			for pt in d["points"]:
-				box = box.expand(pt)
-			arrow.targets.append(box.get_center())
-		layer.add_child(arrow)
 	combat = Combat.new()
 	combat.player = player
 	add_child(combat)
@@ -464,7 +460,23 @@ func _ready() -> void:
 	_build_action_bar(layer)
 	_build_health_bar(layer)
 	_build_joystick(layer)
+	_reload_frame = Control.new()
+	_reload_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_reload_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reload_frame.visible = false
+	_reload_frame.draw.connect(func() -> void:
+		_reload_frame.draw_rect(Rect2(Vector2.ZERO, _reload_frame.size).grow(-4.0), Color(1.0, 0.82, 0.2, 0.9), false, 8.0))
+	_reload_frame.resized.connect(_reload_frame.queue_redraw)
+	layer.add_child(_reload_frame)
 	if not _destinations.is_empty():
+		var arrow := DestinationArrow.new()  # points at the nearest destination from the screen border
+		arrow.player = player
+		for d in _destinations:
+			var box := Rect2((d["points"] as PackedVector2Array)[0], Vector2.ZERO)
+			for pt in d["points"]:
+				box = box.expand(pt)
+			arrow.targets.append(box.get_center())
+		layer.add_child(arrow)  # added last so it draws above the minimap and other HUD
 		var goal_coins := 0
 		for d in _destinations:
 			goal_coins = maxi(goal_coins, int(d.get("coins", 0)))
@@ -475,10 +487,11 @@ func _ready() -> void:
 func _build_joystick(layer: CanvasLayer) -> void:
 	stick = TouchStick.new()
 	stick.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	stick.offset_left = STICK_MARGIN_X
+	var x := STICK_MARGIN_X + 50.0  # nudged right of the Shoot button's mirrored margin
+	stick.offset_left = x
 	stick.offset_bottom = -STICK_MARGIN_Y
 	stick.offset_top = -STICK_MARGIN_Y - stick.custom_minimum_size.y
-	stick.offset_right = STICK_MARGIN_X + stick.custom_minimum_size.x
+	stick.offset_right = x + stick.custom_minimum_size.x
 	layer.add_child(stick)
 
 
@@ -824,6 +837,7 @@ func _build_hand(layer: CanvasLayer) -> void:
 	holder.anchor_right = 0.5
 	holder.anchor_top = 1.0
 	holder.anchor_bottom = 1.0
+	holder.visible = SHOW_HAND
 	layer.add_child(holder)
 	deck.position = Vector2(-combat_w * 0.5 - CARD_GAP * 2.0 - DeckPile.SIZE.x, deck.rest_y)
 	deck.tooltip_text = "Your cards (1 per 5 XP). Click to open."
@@ -832,7 +846,8 @@ func _build_hand(layer: CanvasLayer) -> void:
 	deck.set_count(player.hand.size())
 	player.hand_changed.connect(func() -> void: deck.set_count(player.hand.size()))
 	player.card_drawn.connect(func(kind: String) -> void:
-		_flash_message("New card drawn! (%d in your deck)" % player.hand.size()))
+		if SHOW_HAND:
+			_flash_message("New card drawn! (%d in your deck)" % player.hand.size()))
 
 
 ## A round, initially hidden combat button (Skip turn / End combat), styled like the door buttons.
