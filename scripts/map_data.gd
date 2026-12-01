@@ -112,10 +112,10 @@ static var TERRAIN: Dictionary = {
 	"dock_vertical": {"label": "Wood: weathered dock (vertical)", "a": Color("6b5638"), "b": Color("8f7852"), "freq": 0.05, "outline": Color(0.1, 0.08, 0.06, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "cracks": true, "speckle": 0.01},
 	"driftwood": {"label": "Wood: bleached driftwood", "a": Color("9a8f80"), "b": Color("c0b6a2"), "freq": 0.05, "outline": Color(0.2, 0.18, 0.15, 0.7), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": true, "speckle": 0.01},
 	# --- stairs (top-down view of a flight of steps; steps = tread depth px (16 default), divides 256; vertical = treads run up/down, so the flight climbs left-right) ---
-	"stairs_wood": {"label": "Stairs: wood (horizontal)", "a": Color("6a4526"), "b": Color("8a6038"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 16, "vertical": false, "grain": true, "speckle": 0.0},
-	"stairs_wood_v": {"label": "Stairs: wood (vertical)", "a": Color("6a4526"), "b": Color("8a6038"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 16, "vertical": true, "grain": true, "speckle": 0.0},
-	"stairs_stone": {"label": "Stairs: stone (horizontal)", "a": Color("77746c"), "b": Color("9a968c"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 16, "vertical": false, "speckle": 0.05},
-	"stairs_stone_v": {"label": "Stairs: stone (vertical)", "a": Color("77746c"), "b": Color("9a968c"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 16, "vertical": true, "speckle": 0.05},
+	"stairs_wood": {"label": "Stairs: wood (horizontal)", "a": Color("3a2c2a"), "b": Color("5a4640"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 8, "vertical": false, "grain": true, "stone_tread": true, "speckle": 0.0},
+	"stairs_wood_v": {"label": "Stairs: wood (vertical)", "a": Color("3a2c2a"), "b": Color("5a4640"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 8, "vertical": true, "grain": true, "stone_tread": true, "speckle": 0.0},
+	"stairs_stone": {"label": "Stairs: stone (horizontal)", "a": Color("54564f"), "b": Color("84857b"), "freq": 0.09, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 8, "vertical": false, "stone_tread": true, "speckle": 0.06},
+	"stairs_stone_v": {"label": "Stairs: stone (vertical)", "a": Color("54564f"), "b": Color("84857b"), "freq": 0.09, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "steps": 8, "vertical": true, "stone_tread": true, "speckle": 0.06},
 	# --- stone and plaster ---
 	"stone_pebbles": {"label": "Stone: river pebbles", "a": Color("3c3b38"), "b": Color("a9a69e"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "stones": {"grid": 24, "ar": 1.15, "grout": 1.0, "round": 3.0}, "tones": [Color("8d8b86"), Color("a5a29a"), Color("75736e"), Color("b3aea3"), Color("6a6963"), Color("968f84")]},
 	"stone_rough": {"label": "Stone: rough fieldstone", "a": Color("3a312c"), "b": Color("a58f80"), "freq": 0.07, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "stones": {"grid": 16, "ar": 1.0, "grout": 1.5, "round": 1.5}, "tones": [Color("8e8179"), Color("a4917f"), Color("7c716b"), Color("b09c8c"), Color("9a8a82"), Color("85796f")]},
@@ -249,8 +249,8 @@ static var THEMES: Dictionary = {
 		"background": "burnt_grass",
 		"ambient": Color(0.62, 0.52, 0.5),
 		"terrain": ["burnt_grass", "scorched_earth", "ash", "embers_ground", "lava_cracks", "dirt", "grass_dark", "charred_planks", "burning_planks", "scorched_stone", "wood", "wood_worn", "wood_planks_dark", "stone", "cobble", "shadow", "blood"],
-		"props": ["weapon", "building_fire", "small_fire", "burning_barrel", "charred_beams", "ash_pile", "burnt_tree", "rubble", "smoke", "wisp_smoke", "barrel", "crate", "cart", "haybale", "well", "table", "round_table", "torch", "rock", "bush"],
-		"scatter": ["burnt_tree", "ash_pile", "rubble", "small_fire"],
+		"props": ["weapon", "building_fire", "small_fire", "burning_barrel", "charred_beams", "burnt_tree", "rubble", "smoke", "wisp_smoke", "barrel", "crate", "cart", "haybale", "well", "table", "round_table", "torch", "rock", "bush"],
+		"scatter": ["burnt_tree", "rubble", "small_fire"],
 	},
 }
 
@@ -303,18 +303,37 @@ static var PROPS: Dictionary = {
 	"chair": {"defence": 0.20, "low": true, "see_through": true, "label": "Chair", "radius": 14.0, "solid": 0.0, "rect": Vector2(22, 22)},
 	# Indoor furniture and tableware. Rotate to face the room; bottle / cup / plate are decoration for tables and desks.
 	"bed": {"defence": 0.20, "low": true, "see_through": true, "label": "Bed", "radius": 48.0, "solid": 0.0, "rect": Vector2(44, 84)},
+	"bed_red": {"defence": 0.20, "low": true, "see_through": true, "label": "Bed (Red)", "radius": 48.0, "solid": 0.0, "rect": Vector2(44, 84)},
+	"bed_blue": {"defence": 0.20, "low": true, "see_through": true, "label": "Bed (Blue)", "radius": 48.0, "solid": 0.0, "rect": Vector2(44, 84)},
+	"bed_brown": {"defence": 0.20, "low": true, "see_through": true, "label": "Bed (Brown)", "radius": 48.0, "solid": 0.0, "rect": Vector2(44, 84)},
 	"desk_empty": {"defence": 0.40, "low": true, "see_through": true, "label": "Desk (empty)", "radius": 38.0, "solid": 0.0, "rect": Vector2(72, 36)},
 	"desk_papers": {"defence": 0.40, "low": true, "see_through": true, "label": "Desk (papers)", "radius": 38.0, "solid": 0.0, "rect": Vector2(72, 36)},
 	"barrel_fallen": {"defence": 0.30, "low": true, "label": "Barrel (knocked over)", "radius": 22.0, "solid": 0.0, "rect": Vector2(34, 26)},
+	# Barrel on its side along X with a brass tap in the +X end; rotate it to face the room.
+	"beer_tap": {"defence": 0.30, "low": true, "label": "Beer tap (keg)", "radius": 24.0, "solid": 0.0, "rect": Vector2(34, 26)},
 	"bench_wood": {"defence": 0.25, "low": true, "see_through": true, "label": "Bench (wood)", "radius": 34.0, "solid": 0.0, "rect": Vector2(64, 20)},
 	"water_trough": {"defence": 0.40, "low": true, "label": "Water trough", "radius": 40.0, "solid": 0.0, "rect": Vector2(76, 28)},
+	# Wall-side shelf rack stocked with bottles, back (-Y) against the wall; rotate so it faces the room.
+	"bottle_cabinet": {"defence": 0.35, "low": true, "label": "Bottle cabinet", "radius": 42.0, "solid": 0.0, "rect": Vector2(80, 24)},
+	# Decoration crates: slatted lid with iron straps, or open and packed with bottles and straw.
+	"crate_slat": {"defence": 0.50, "low": true, "label": "Crate (Slatted)", "radius": 20.0, "solid": 16.0},
+	"crate_slat_open": {"defence": 0.50, "low": true, "label": "Crate (Open)", "radius": 20.0, "solid": 16.0},
+	# Wall-side bookshelf full of books, back (-Y) against the wall; rotate so it faces the room.
+	"book_shelf": {"defence": 0.40, "low": true, "label": "Book shelf", "radius": 46.0, "solid": 0.0, "rect": Vector2(88, 22)},
 	"table_clear": {"defence": 0.40, "low": true, "see_through": true, "label": "Table (clear)", "radius": 40.0, "solid": 30.0},
 	"table_small": {"defence": 0.30, "low": true, "see_through": true, "label": "Table (small)", "radius": 26.0, "solid": 20.0},
 	"bottle": {"label": "Bottle", "radius": 7.0, "solid": 0.0},
 	"cup": {"label": "Cup", "radius": 6.0, "solid": 0.0},
 	"plate": {"label": "Plate", "radius": 9.0, "solid": 0.0},
-	"chair_red": {"defence": 0.20, "low": true, "see_through": true, "label": "Comfy chair (red)", "radius": 18.0, "solid": 0.0, "rect": Vector2(32, 32)},
-	"chair_brown": {"defence": 0.20, "low": true, "see_through": true, "label": "Comfy chair (brown)", "radius": 18.0, "solid": 0.0, "rect": Vector2(32, 32)},
+	# Round tavern stools seen from above: bare wood, or a leather cushion on a wooden rim.
+	# Small tavern chair, curved backrest toward -Y (rotate it to face a table).
+	# Upholstered armchairs, backrest toward -Y (rotate to face the room).
+	"chair_comfy_red": {"defence": 0.25, "low": true, "see_through": true, "label": "Chair (Red Comfy)", "radius": 18.0, "solid": 0.0, "rect": Vector2(32, 32)},
+	"chair_comfy_black": {"defence": 0.25, "low": true, "see_through": true, "label": "Chair (Black Comfy)", "radius": 18.0, "solid": 0.0, "rect": Vector2(32, 32)},
+	"chair_small": {"defence": 0.15, "low": true, "see_through": true, "label": "Chair (small)", "radius": 11.0, "solid": 0.0, "rect": Vector2(18, 18)},
+	"stool": {"defence": 0.10, "low": true, "see_through": true, "label": "Stool", "radius": 12.0, "solid": 0.0},
+	"stool_padded": {"defence": 0.10, "low": true, "see_through": true, "label": "Stool (Padded)", "radius": 12.0, "solid": 0.0},
+	"oven": {"defence": 0.60, "label": "Oven", "radius": 36.0, "solid": 0.0, "rect": Vector2(56, 34)},
 	"well": {"defence": 0.70, "label": "Well", "radius": 36.0, "solid": 34.0},
 	# light = {r: radius, c: color, e: energy}; props with it emit a flickering light
 	"torch": {"label": "Torch (light)", "radius": 10.0, "solid": 0.0, "light": {"r": 240.0, "c": Color(1.0, 0.62, 0.3), "e": 1.1}},
@@ -361,7 +380,6 @@ static var PROPS: Dictionary = {
 	"building_fire": {"label": "Building fire (light)", "radius": 56.0, "solid": 0.0, "light": {"r": 420.0, "c": Color(1.0, 0.5, 0.18), "e": 1.5}},
 	"small_fire": {"label": "Burning debris (light)", "radius": 26.0, "solid": 0.0, "light": {"r": 220.0, "c": Color(1.0, 0.55, 0.2), "e": 1.1}},
 	"charred_beams": {"defence": 0.25, "low": true, "label": "Charred beams", "radius": 34.0, "solid": 0.0, "no_shadow": true},
-	"ash_pile": {"label": "Ash and cinders", "radius": 30.0, "solid": 0.0},
 	"burnt_tree": {"defence": 0.25, "label": "Burnt tree", "radius": 44.0, "solid": 7.0, "fade": true},
 	"burning_barrel": {"defence": 0.35, "low": true, "label": "Burning barrel (light)", "radius": 15.0, "solid": 12.0, "light": {"r": 200.0, "c": Color(1.0, 0.55, 0.2), "e": 1.0}},
 }
@@ -434,6 +452,7 @@ const ANIMALS := {
 	"dog": {"move": 5, "xp": 5, "label": "Dog", "hp": 15, "dmg_min": 2, "dmg_max": 5, "aggro": 5.0, "speed": 105.0, "size": 0.8, "color": Color("a5764a")},
 	"coyote": {"move": 5, "xp": 8, "label": "Coyote", "hp": 18, "dmg_min": 3, "dmg_max": 6, "aggro": 6.0, "speed": 115.0, "size": 0.85, "color": Color("b09060")},
 	"deer": {"move": 6, "xp": 12, "label": "Deer", "hp": 25, "dmg_min": 3, "dmg_max": 7, "aggro": 4.0, "speed": 125.0, "size": 1.2, "color": Color("a97c58")},
+	"horse": {"move": 6, "xp": 10, "label": "Horse", "hp": 40, "dmg_min": 3, "dmg_max": 8, "aggro": 3.0, "speed": 130.0, "size": 1.3, "color": Color("7a4a2b")},
 	"wolf": {"move": 5, "xp": 15, "label": "Wolf", "hp": 30, "dmg_min": 5, "dmg_max": 10, "aggro": 8.0, "speed": 120.0, "size": 1.0, "color": Color("7d8189")},
 	"bear": {"move": 4, "xp": 40, "label": "Bear", "hp": 80, "dmg_min": 10, "dmg_max": 20, "aggro": 5.0, "speed": 85.0, "size": 1.6, "color": Color("5a3d2b")},
 }
@@ -461,7 +480,7 @@ static func new_animal(species: String = ANIMAL_DEFAULT, pos: Vector2 = Vector2.
 	var def: Dictionary = ANIMALS[species]
 	return {"species": species, "pos": pos, "disposition": disposition, "hp": int(def["hp"]),
 			"dmg_min": int(def["dmg_min"]), "dmg_max": int(def["dmg_max"]), "aggro": float(def["aggro"]), "xp": int(def["xp"]), "actions": 1, "speed": int(def["move"]),
-			"color": SNAKE_COLOR_DEFAULT, "patrol": PackedVector2Array()}
+			"color": SNAKE_COLOR_DEFAULT, "patrol": PackedVector2Array(), "facing": 0.0, "stay": false}
 
 
 ## Wall openings: key -> [label, default width]
@@ -803,7 +822,19 @@ static func get_texture(type: String) -> Texture2D:
 						c = c.darkened(0.35)  # board end joints
 					elif (sp * 3 / sd) != ((sp - 1) * 3 / sd) and sp > 3:
 						c = c.darkened(0.2)  # seams between the boards of a tread
-				if sp < 2:
+				if def.get("stone_tread", false):
+					# Worn slabs: thin dark seam, a narrow bright lip, then a tread that fades
+					# smoothly darker toward the next riser, with a few chips along each slab.
+					var chip := float((x * 73 + sstep * 191 + (x / 24) * 389) % 11) / 11.0
+					if sp < 1:
+						c = c.darkened(0.65)
+					elif sp < 3:
+						c = c.lightened(0.28 - 0.08 * float(sp - 1))
+					else:
+						c = c.darkened(0.45 * float(sp - 3) / float(maxi(sd - 3, 1)))
+					if sp > 3 and chip < 0.12:
+						c = c.darkened(0.12)
+				elif sp < 2:
 					c = c.darkened(0.6)  # seam under the nosing
 				elif sp < 5:
 					c = c.lightened(0.3 - 0.06 * float(sp - 2))  # lit nosing
@@ -1090,6 +1121,7 @@ static func to_dict(d: Dictionary) -> Dictionary:
 		out["animals"].append({"species": a["species"], "pos": [snappedf(ap.x, 0.01), snappedf(ap.y, 0.01)], "disposition": a["disposition"],
 				"hp": int(a["hp"]), "xp": int(a.get("xp", 0)), "actions": int(a.get("actions", 1)), "speed": int(a.get("speed", ANIMALS.get(str(a["species"]), ANIMALS[ANIMAL_DEFAULT])["move"])), "dmg_min": int(a["dmg_min"]), "dmg_max": int(a["dmg_max"]), "aggro": snappedf(float(a["aggro"]), 0.1),
 				"color": str(a.get("color", SNAKE_COLOR_DEFAULT)),
+				"facing": snappedf(float(a.get("facing", 0.0)), 0.1), "stay": bool(a.get("stay", false)),
 				"patrol": _pack(a.get("patrol", PackedVector2Array()))})
 	for o in d.get("openings", []):
 		var op: Vector2 = o["pos"]
@@ -1210,6 +1242,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 		var acol := str(a.get("color", SNAKE_COLOR_DEFAULT))
 		an["color"] = acol if SNAKE_COLORS.has(acol) else SNAKE_COLOR_DEFAULT
 		an["patrol"] = _unpack(a.get("patrol", []))
+		an["facing"] = fposmod(float(a.get("facing", 0.0)), 360.0)
+		an["stay"] = bool(a.get("stay", false))
 		d["animals"].append(an)
 	for o in j.get("openings", []):
 		var kind := str(o.get("kind", "door"))

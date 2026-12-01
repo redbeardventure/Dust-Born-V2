@@ -46,9 +46,30 @@ var guard_dir := 90.0
 ## see Combat.start_player_initiated().
 var alerted := false
 
-const TURN_SPEED := 3.0  # radians/s the body swings toward where it wants to look
+const TURN_SPEED := 8.0  # radians/s the body swings toward where it wants to look
 var _facing := Vector2.DOWN  # where the body points now (drawn); turns smoothly toward _aim
 var _aim := Vector2.DOWN     # where the NPC wants to look / walk / shoot
+
+
+## True once the body points (nearly) where it wants to go: characters turn first, then move.
+func _facing_ready() -> bool:
+	return absf(angle_difference(_facing.angle(), _aim.angle())) < 0.2
+
+
+## Seconds the body still needs to turn to face `_aim`.
+func _turn_secs() -> float:
+	return absf(angle_difference(_facing.angle(), _aim.angle())) / TURN_SPEED
+
+
+## Combat-turn walk: waits for the turn to finish, then slides to `to_pos` over `secs`.
+## Returns the total seconds (turn + walk).
+func _tween_move(to_pos: Vector2, secs: float) -> float:
+	var wait := _turn_secs()
+	var tw := create_tween()
+	if wait > 0.0:
+		tw.tween_interval(wait)
+	tw.tween_property(self, "position", to_pos, secs)
+	return wait + secs
 var _target := Vector2.ZERO
 var _wait := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -130,6 +151,8 @@ func _process(delta: float) -> void:
 		_wait = _rng.randf_range(0.6, 2.5)
 		return
 	_aim = to.normalized()
+	if not _facing_ready():
+		return  # turn on the spot first
 	var step := _aim * minf(SPEED * delta, to.length())
 	if _water_at(global_position + _aim * 12.0 + step):
 		# Water ahead: stop and pick another spot instead of wading in.
@@ -277,6 +300,8 @@ func _walk_route(goal: Vector2, speed: float, delta: float) -> bool:
 	var to := _nav[0] - global_position
 	var dir := to.normalized()
 	_aim = dir  # faces where it walks
+	if not _facing_ready():
+		return false  # turn on the spot first
 	global_position += dir * minf(speed * delta, to.length())
 	queue_redraw()
 	return false
@@ -590,8 +615,7 @@ func take_combat_turn(foe: Node2D) -> void:
 	if not hit.is_empty():
 		dest = (hit["position"] as Vector2) - _aim * 14.0
 	if dest.distance_to(global_position) > 2.0:
-		combat_walk_time = dest.distance_to(global_position) / COMBAT_WALK_SPEED
-		create_tween().tween_property(self, "position", dest, combat_walk_time)
+		combat_walk_time = _tween_move(dest, dest.distance_to(global_position) / COMBAT_WALK_SPEED)
 
 
 ## Nothing solid (walls, props, closed doors) between `from` and `foe`.
@@ -629,8 +653,7 @@ func _walk_to_sight(foe: Node2D) -> void:
 	if dest == Vector2.ZERO or dest.distance_to(global_position) < 4.0:
 		return
 	_aim = (dest - global_position).normalized()
-	combat_walk_time = dest.distance_to(global_position) / COMBAT_WALK_SPEED
-	create_tween().tween_property(self, "position", position + (dest - global_position), combat_walk_time)
+	combat_walk_time = _tween_move(position + (dest - global_position), dest.distance_to(global_position) / COMBAT_WALK_SPEED)
 
 
 const IDLE_STEP := 50.0  # px an unaware NPC strolls during one combat turn
@@ -660,8 +683,7 @@ func idle_step() -> float:
 		if dist > 4.0 and not _water_at(global_position + dir * (dist + 12.0)):
 			_aim = dir
 			var secs := dist / COMBAT_WALK_SPEED
-			create_tween().tween_property(self, "position", position + dir * dist, secs)
-			return maxf(secs, 0.3)
+			return maxf(_tween_move(position + dir * dist, secs), 0.3)
 		_target = _random_patrol_point()  # blocked: head for another point next time
 	# Standing still (or blocked): keep turning the way it was already looking.
 	_aim = _aim.rotated(_scan_sign * deg_to_rad(40.0))

@@ -8,6 +8,7 @@
 			"disposition": "hostile",
 			"dmg_max": 3,
 			"dmg_min": 1,
+			"facing": 0.0,
 			"hp": 6,
 			"patrol": [],
 			"pos": [
@@ -16,6 +17,7 @@
 			],
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -25,6 +27,7 @@
 			"disposition": "hostile",
 			"dmg_max": 3,
 			"dmg_min": 1,
+			"facing": 0.0,
 			"hp": 6,
 			"patrol": [],
 			"pos": [
@@ -33,6 +36,7 @@
 			],
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -42,7 +46,7 @@
 			"disposition": "hostile",
 			"dmg_max": 8,
 			"dmg_min": 4,
-			"group": 3,
+			"facing": 0.0,
 			"hp": 8,
 			"patrol": [],
 			"pos": [
@@ -51,7 +55,84 @@
 			],
 			"species": "snake",
 			"speed": 3,
+			"stay": false,
 			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 4.0,
+			"color": "orange",
+			"disposition": "flee",
+			"dmg_max": 7,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 25,
+			"patrol": [],
+			"pos": [
+				808.36,
+				1114.47
+			],
+			"species": "deer",
+			"speed": 6,
+			"stay": false,
+			"xp": 12
+		},
+		{
+			"actions": 1,
+			"aggro": 3.0,
+			"color": "orange",
+			"disposition": "friendly",
+			"dmg_max": 8,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 40,
+			"patrol": [],
+			"pos": [
+				888.81,
+				779.41
+			],
+			"species": "horse",
+			"speed": 6,
+			"stay": true,
+			"xp": 10
+		},
+		{
+			"actions": 1,
+			"aggro": 3.0,
+			"color": "orange",
+			"disposition": "friendly",
+			"dmg_max": 8,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 40,
+			"patrol": [],
+			"pos": [
+				890.01,
+				814.62
+			],
+			"species": "horse",
+			"speed": 6,
+			"stay": true,
+			"xp": 10
+		},
+		{
+			"actions": 1,
+			"aggro": 3.0,
+			"color": "orange",
+			"disposition": "friendly",
+			"dmg_max": 8,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 40,
+			"patrol": [],
+			"pos": [
+				888.73,
+				1028.28
+			],
+			"species": "horse",
+			"speed": 6,
+			"stay": true,
+			"xp": 10
 		}
 	],
 	"background": "sand",
@@ -100,7 +181,6 @@
 			"color": "ffbf73",
 			"energy": 1.5,
 			"flicker": true,
-			"group": 3,
 			"pos": [
 				632.749145507813,
 				1006.205078125
@@ -111,7 +191,6 @@
 			"color": "ffbf73",
 			"energy": 1.5,
 			"flicker": true,
-			"group": 3,
 			"pos": [
 				632.343200683594,
 				838.611450195313
@@ -132,7 +211,6 @@
 			"color": "ffc268",
 			"energy": 1.4,
 			"flicker": true,
-			"group": 3,
 			"pos": [
 				705.313354492188,
 				1041.49548339844
@@ -143,7 +221,6 @@
 			"color": "ffc268",
 			"energy": 1.4,
 			"flicker": true,
-			"group": 3,
 			"pos": [
 				697.272827148438,
 				789.9404296875
@@ -185,8 +262,8 @@
 			"energy": 1.0,
 			"flicker": true,
 			"pos": [
-				452.655181884766,
-				452.2021484375
+				518.603637695313,
+				467.422180175781
 			],
 			"radius": 300.0
 		},
@@ -270,25 +347,25 @@
 			"name": "NPC",
 			"patrol": [
 				[
-					1081.54,
-					784.42
+					1081.79,
+					785.92
 				],
 				[
-					1081.0,
-					821.93
+					1081.25,
+					823.43
 				],
 				[
-					1208.55,
-					821.93
+					1208.8,
+					823.43
 				],
 				[
-					1207.47,
-					779.6
+					1207.72,
+					781.1
 				]
 			],
 			"pos": [
-				1104.03,
-				804.38
+				1104.28,
+				805.88
 			],
 			"weapon": "shotgun",
 			"xp": 1
@@ -331,15 +408,14 @@
 			"name": "NPC",
 			"patrol": [],
 			"pos": [
-				1037.35,
-				798.94
+				1036.35,
+				799.94
 			],
 			"weapon": "shotgun"
 		},
 		{
 			"call_help": true,
 			"disposition": "friendly",
-			"group": 3,
 			"head": 15,
 			"loot": "none",
 			"name": "NPC",
@@ -509,7 +585,6 @@
 			"width": 40.0
 		},
 		{
-			"group": 3,
 			"kind": "door",
 			"pos": [
 				370.62,
@@ -520,7 +595,6 @@
 			"width": 48.0
 		},
 		{
-			"group": 3,
 			"kind": "window",
 			"pos": [
 				648.95,
@@ -531,7 +605,6 @@
 			"width": 40.0
 		},
 		{
-			"group": 3,
 			"kind": "window",
 			"pos": [
 				650.34,
@@ -542,7 +615,6 @@
 			"width": 40.0
 		},
 		{
-			"group": 3,
 			"kind": "door",
 			"pos": [
 				649.62,
@@ -1208,7 +1280,6 @@
 			"type": "destination"
 		},
 		{
-			"group": 3,
 			"points": [
 				[
 					698.54,
@@ -1230,7 +1301,6 @@
 			"type": "stairs_wood_v"
 		},
 		{
-			"group": 3,
 			"points": [
 				[
 					707.14,
@@ -1252,7 +1322,6 @@
 			"type": "wood_worn"
 		},
 		{
-			"group": 3,
 			"points": [
 				[
 					652.94,
@@ -1298,7 +1367,6 @@
 			"type": "dock_vertical"
 		},
 		{
-			"group": 3,
 			"points": [
 				[
 					467.78,
@@ -1362,7 +1430,6 @@
 			"type": "wagon_ruts"
 		},
 		{
-			"group": 3,
 			"points": [
 				[
 					339.46,
@@ -1851,7 +1918,7 @@
 					1740.4
 				]
 			],
-			"type": "stairs_stone"
+			"type": "stairs_wood"
 		},
 		{
 			"points": [
@@ -2183,7 +2250,6 @@
 			"type": "round_table"
 		},
 		{
-			"group": 3,
 			"pos": [
 				703.85,
 				1045.51
@@ -2194,7 +2260,6 @@
 			"type": "stump"
 		},
 		{
-			"group": 3,
 			"pos": [
 				703.85,
 				792.05
@@ -2205,7 +2270,6 @@
 			"type": "stump"
 		},
 		{
-			"group": 3,
 			"pos": [
 				648.65,
 				789.9
@@ -2216,7 +2280,6 @@
 			"type": "stump"
 		},
 		{
-			"group": 3,
 			"pos": [
 				654.55,
 				1045.5
@@ -2227,7 +2290,6 @@
 			"type": "stump"
 		},
 		{
-			"group": 3,
 			"pos": [
 				704.5,
 				975.98
@@ -2238,7 +2300,6 @@
 			"type": "stump"
 		},
 		{
-			"group": 3,
 			"pos": [
 				703.96,
 				857.17
@@ -2269,7 +2330,6 @@
 			"type": "stump"
 		},
 		{
-			"group": 3,
 			"pos": [
 				621.99,
 				808.02
@@ -2280,7 +2340,6 @@
 			"type": "crate"
 		},
 		{
-			"group": 3,
 			"pos": [
 				588.27,
 				806.72
@@ -2291,7 +2350,6 @@
 			"type": "crate"
 		},
 		{
-			"group": 3,
 			"pos": [
 				551.31,
 				808.67
@@ -2302,7 +2360,6 @@
 			"type": "crate"
 		},
 		{
-			"group": 3,
 			"pos": [
 				571.41,
 				808.02
@@ -2313,7 +2370,6 @@
 			"type": "crate"
 		},
 		{
-			"group": 3,
 			"pos": [
 				524.08,
 				810.61
@@ -2324,7 +2380,6 @@
 			"type": "crate"
 		},
 		{
-			"group": 3,
 			"pos": [
 				609.67,
 				1023.93
@@ -2335,7 +2390,6 @@
 			"type": "barrel"
 		},
 		{
-			"group": 3,
 			"pos": [
 				590.42,
 				1114.21
@@ -2346,7 +2400,6 @@
 			"type": "barrel"
 		},
 		{
-			"group": 3,
 			"pos": [
 				628.47,
 				994.1
@@ -2357,7 +2410,6 @@
 			"type": "barrel"
 		},
 		{
-			"group": 3,
 			"light": {
 				"color": "ffc268",
 				"energy": 1.4,
@@ -2375,7 +2427,6 @@
 			"type": "wagon_lantern"
 		},
 		{
-			"group": 3,
 			"pos": [
 				668.63,
 				961.82
@@ -2386,7 +2437,6 @@
 			"type": "chair"
 		},
 		{
-			"group": 3,
 			"pos": [
 				668.63,
 				876.91
@@ -2638,7 +2688,6 @@
 			"type": "wagon_lantern"
 		},
 		{
-			"group": 3,
 			"pos": [
 				380.91,
 				1073.33
@@ -2649,7 +2698,6 @@
 			"type": "crate"
 		},
 		{
-			"group": 3,
 			"pos": [
 				390.1,
 				1107.79
@@ -2660,7 +2708,6 @@
 			"type": "crate"
 		},
 		{
-			"group": 3,
 			"pos": [
 				347.6,
 				1080.22
@@ -2812,8 +2859,8 @@
 		},
 		{
 			"pos": [
-				1227.51,
-				1101.35
+				1227.26,
+				1102.35
 			],
 			"rot": 2.46890394080289,
 			"scale": 0.8,
@@ -2938,6 +2985,136 @@
 			"scale": 0.944705621682726,
 			"seed": 1455719071,
 			"type": "wagon_lantern"
+		},
+		{
+			"pos": [
+				431.03,
+				1116.41
+			],
+			"rot": -2.0943951023932,
+			"scale": 1.0,
+			"seed": 3560880374,
+			"type": "chair_small"
+		},
+		{
+			"pos": [
+				1095.02,
+				860.54
+			],
+			"rot": 3.98758717768604,
+			"scale": 0.7,
+			"seed": 3866367013,
+			"type": "stool"
+		},
+		{
+			"pos": [
+				1121.24,
+				860.54
+			],
+			"rot": 3.98758717768604,
+			"scale": 0.7,
+			"seed": 3866367013,
+			"type": "stool"
+		},
+		{
+			"pos": [
+				1068.15,
+				861.18
+			],
+			"rot": 3.98758717768604,
+			"scale": 0.7,
+			"seed": 3866367013,
+			"type": "stool"
+		},
+		{
+			"pos": [
+				1065.23,
+				788.29
+			],
+			"rot": -3.14159265358979,
+			"scale": 0.7,
+			"seed": 3648074019,
+			"type": "barrel_fallen"
+		},
+		{
+			"pos": [
+				1064.98,
+				806.54
+			],
+			"rot": -3.14159265358979,
+			"scale": 0.7,
+			"seed": 3648074019,
+			"type": "barrel_fallen"
+		},
+		{
+			"pos": [
+				508.2,
+				170.73
+			],
+			"rot": 0.0,
+			"scale": 0.967294141531708,
+			"seed": 470688982,
+			"type": "oven"
+		},
+		{
+			"pos": [
+				360.09,
+				386.09
+			],
+			"rot": -3.10141454090918,
+			"scale": 1.00055004309116,
+			"seed": 3829940593,
+			"type": "bed_blue"
+		},
+		{
+			"pos": [
+				1095.5,
+				836.14
+			],
+			"rot": 5.36903911759578,
+			"scale": 0.6,
+			"seed": 531410475,
+			"type": "bottle"
+		},
+		{
+			"pos": [
+				1100.87,
+				839.13
+			],
+			"rot": 5.20157829989484,
+			"scale": 0.35,
+			"seed": 229040741,
+			"type": "cup"
+		},
+		{
+			"pos": [
+				1121.17,
+				835.84
+			],
+			"rot": 2.75182240410583,
+			"scale": 0.6,
+			"seed": 2778484589,
+			"type": "plate"
+		},
+		{
+			"pos": [
+				426.01,
+				333.69
+			],
+			"rot": 3.72201113617791,
+			"scale": 0.83500673450429,
+			"seed": 2469348390,
+			"type": "bottle_cabinet"
+		},
+		{
+			"pos": [
+				427.75,
+				261.58
+			],
+			"rot": 3.72201113617791,
+			"scale": 0.83500673450429,
+			"seed": 2469348390,
+			"type": "beer_tap"
 		}
 	],
 	"roofs": [
@@ -2987,7 +3164,6 @@
 			"type": "roof_shingle_fine_brown"
 		},
 		{
-			"group": 3,
 			"points": [
 				[
 					653.98,
@@ -3033,7 +3209,7 @@
 			"type": "roof_shingle_fine_brown"
 		},
 		{
-			"group": 3,
+			"format": "single",
 			"points": [
 				[
 					653.06,
@@ -3055,6 +3231,7 @@
 			"type": "roof_barrel_rustic"
 		},
 		{
+			"format": "single",
 			"points": [
 				[
 					959.79,
@@ -3076,6 +3253,7 @@
 			"type": "roof_barrel_rustic"
 		},
 		{
+			"format": "single",
 			"points": [
 				[
 					418.84,
@@ -3109,6 +3287,7 @@
 			"type": "roof_shake_dark"
 		},
 		{
+			"format": "single",
 			"points": [
 				[
 					365.69,
@@ -3313,6 +3492,7 @@
 			"type": "roof_snow_slate"
 		},
 		{
+			"format": "plain",
 			"points": [
 				[
 					1202.78,
@@ -3467,7 +3647,6 @@
 		},
 		{
 			"closed": true,
-			"group": 3,
 			"points": [
 				[
 					650.68,
@@ -3516,7 +3695,6 @@
 		},
 		{
 			"closed": true,
-			"group": 3,
 			"points": [
 				[
 					466.21,
@@ -3701,7 +3879,6 @@
 		},
 		{
 			"closed": false,
-			"group": 3,
 			"points": [
 				[
 					650.84,
@@ -3717,7 +3894,6 @@
 		},
 		{
 			"closed": false,
-			"group": 3,
 			"points": [
 				[
 					653.79,
@@ -3793,7 +3969,6 @@
 		},
 		{
 			"closed": false,
-			"group": 3,
 			"points": [
 				[
 					640.06,

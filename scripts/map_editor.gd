@@ -167,6 +167,8 @@ var npc_actions_spin: SpinBox
 var npc_speed_spin: SpinBox
 var animal_speed_spin: SpinBox
 var animal_actions_spin: SpinBox
+var animal_facing_spin: SpinBox
+var animal_stay_check: CheckBox
 var patrol_btn: Button
 var clear_patrol_btn: Button
 var animal_patrol_btn: Button
@@ -698,7 +700,7 @@ func _build_roof_bar() -> void:
 	roof_format_opt = OptionButton.new()
 	for k in MapData.ROOF_FORMATS:
 		roof_format_opt.add_item(str(MapData.ROOF_FORMATS[k]))
-	roof_format_opt.tooltip_text = "Double Pitched: slopes up from every edge to a ridge.\nSingle Pitched: one slope (down toward the bottom of the screen; rotate the roof to turn it).\nPlain: just the texture, no slopes or ridge lines.\n(Curved roofs such as wagon canvas keep their own shape.)"
+	roof_format_opt.tooltip_text = "Double Pitched: slopes up from every edge to a ridge.\nSingle Pitched: one ridge down the centre, parallel to the longest side (rotate the roof to turn it).\nPlain: just the texture, no slopes or ridge lines.\n(Curved roofs such as wagon canvas keep their own shape.)"
 	roof_format_opt.item_selected.connect(_on_roof_format)
 	_row(row, "Format", roof_format_opt, 54)
 
@@ -1267,10 +1269,14 @@ func _build_animal_bar() -> void:
 	animal_actions_spin.tooltip_text = "Actions per turn: how many times this animal can run / bite in each of its combat turns"
 	animal_speed_spin = _spin(row2, "Speed", 0, MapData.MAX_SPEED, def["move"], 1, changed)
 	animal_speed_spin.tooltip_text = "Speed: how many tiles this animal can run in one action"
+	animal_facing_spin = _spin(row2, "Facing°", 0, 359, 0, 1, changed)
+	animal_facing_spin.tooltip_text = "Direction the animal faces (0 = right, 90 = down, 180 = left, 270 = up)"
+	animal_stay_check = _check(row2, "Stay put", false, func(_on: bool) -> void: _on_animal_changed())
+	animal_stay_check.tooltip_text = "The animal stays exactly where it is placed (no wandering), still turning to face / chase the player if hostile"
 	animal_patrol_btn = _button(row2, "Draw patrol area", _start_patrol_draw)
 	animal_clear_patrol_btn = _button(row2, "Clear patrol", _clear_patrol)
 	# _spin's labels are wide (side-panel layout); shrink them so this bar stays compact.
-	for pair in [[animal_hp_spin, 46.0], [animal_dmg_min_spin, 56.0], [animal_dmg_max_spin, 18.0], [animal_xp_spin, 22.0], [animal_actions_spin, 76.0], [animal_speed_spin, 44.0], [animal_aggro_spin, 84.0]]:
+	for pair in [[animal_hp_spin, 46.0], [animal_dmg_min_spin, 56.0], [animal_dmg_max_spin, 18.0], [animal_xp_spin, 22.0], [animal_actions_spin, 76.0], [animal_speed_spin, 44.0], [animal_aggro_spin, 84.0], [animal_facing_spin, 52.0]]:
 		((pair[0] as Control).get_parent().get_child(0) as Label).custom_minimum_size.x = pair[1]
 
 
@@ -1299,6 +1305,8 @@ func _animal_from_ui(p: Vector2) -> Dictionary:
 	a["dmg_max"] = maxi(int(animal_dmg_max_spin.value), int(a["dmg_min"]))
 	a["aggro"] = float(animal_aggro_spin.value)
 	a["color"] = MapData.SNAKE_COLORS.keys()[maxi(animal_color_opt.selected, 0)]
+	a["facing"] = float(animal_facing_spin.value)
+	a["stay"] = animal_stay_check.button_pressed
 	return a
 
 
@@ -2020,6 +2028,8 @@ func _sync_ui() -> void:
 			animal_aggro_spin.set_value_no_signal(float(a["aggro"]))
 			animal_color_opt.select(maxi(MapData.SNAKE_COLORS.keys().find(a.get("color", MapData.SNAKE_COLOR_DEFAULT)), 0))
 			animal_color_opt.disabled = a["species"] != "snake"
+			animal_facing_spin.set_value_no_signal(float(a.get("facing", 0.0)))
+			animal_stay_check.set_pressed_no_signal(bool(a.get("stay", false)))
 		"opening":
 			var o: Dictionary = data["openings"][sel_idx]
 			opening_kind_opt.select(maxi(MapData.OPENING_KINDS.keys().find(o["kind"]), 0))

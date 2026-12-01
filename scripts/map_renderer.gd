@@ -1214,6 +1214,9 @@ func rebuild_animals() -> void:
 		node.aggro_tiles = float(a["aggro"])
 		node.color_key = str(a.get("color", MapData.SNAKE_COLOR_DEFAULT))
 		node.patrol = a.get("patrol", PackedVector2Array())
+		node.stay = bool(a.get("stay", false))
+		node.start_facing = deg_to_rad(float(a.get("facing", 0.0)))
+		node.has_start_facing = a.has("facing")
 		node.animate = physics_enabled
 		node.level = _lv_of(a)
 		node.position = a["pos"]
@@ -1501,8 +1504,10 @@ void fragment() {
 	}
 	vec2 q = vec2(dot(wpos, t1), dot(wpos, n1));
 	if (single_pitch > 0.5) {
-		// One plane: the texture rows run along the eave, the whole roof gets one shade.
-		q = vec2(dot(wpos, vec2(pitch_axis.y, -pitch_axis.x)), dot(wpos, pitch_axis));
+		// Ridge down the middle, parallel to the long side: the texture rows run along the eaves,
+		// mirrored on each side of the ridge.
+		float mid = (pitch_range.x + pitch_range.y) * 0.5;
+		q = vec2(dot(wpos, vec2(pitch_axis.y, -pitch_axis.x)), abs(dot(wpos, pitch_axis) - mid));
 	}
 	if (round_roof > 0.5) {
 		// Curved roofs (wagon canvas, train cars): the ribs / boards always run across the roof,
@@ -1537,11 +1542,14 @@ void fragment() {
 			}
 		}
 	} else if (single_pitch > 0.5) {
-		float plen = max(pitch_range.y - pitch_range.x, 1.0);
-		float along = clamp(dot(wpos, pitch_axis) - pitch_range.x, 0.0, plen);  // 0 at the high edge
-		col = tex.rgb * (1.0 + 0.34 * dot(pitch_axis, normalize(light_dir)));
-		col = mix(col * 0.6, col, smoothstep(0.0, 2.5, along));  // dark line along the high edge
-		col *= mix(0.84, 1.0, smoothstep(0.0, 16.0, plen - along));  // eave shadow at the low edge
+		float half_w = max((pitch_range.y - pitch_range.x) * 0.5, 0.5);
+		float s = dot(wpos, pitch_axis) - (pitch_range.x + pitch_range.y) * 0.5;  // 0 on the ridge
+		float side = s < 0.0 ? -1.0 : 1.0;
+		col = tex.rgb * (1.0 + 0.34 * side * dot(pitch_axis, normalize(light_dir)));
+		// pitch_axis points right (or down when the ridge is horizontal), so side > 0 is the right slope.
+		col *= side > 0.0 ? 0.72 : 1.0;
+		col = mix(col * 0.6, col, smoothstep(0.0, 2.5, abs(s)));  // dark ridge line down the centre
+		col *= mix(0.84, 1.0, smoothstep(0.0, 16.0, half_w - abs(s)));  // shadow under both eaves
 	} else {
 		col = tex.rgb * (1.0 + 0.34 * lit);
 		float ridge = 1.0 - smoothstep(0.0, 2.2, d2 - d1);
@@ -1554,8 +1562,8 @@ void fragment() {
 	return _roof_shaded_shader
 
 
-## Single-pitched roof: one slope across the short side, running down toward the bottom of the
-## screen (or to the right when the short side is horizontal). Rotate the roof to turn the slope.
+## Single-pitched roof: one ridge down the centre, parallel to the roof's longest side, with a
+## slope either side of it. Rotate the roof to turn the ridge.
 func _roof_single_material(pts: PackedVector2Array) -> ShaderMaterial:
 	var m := _roof_shaded_material(pts, false)
 	var axis := _long_axis(pts)

@@ -249,6 +249,12 @@ func _draw() -> void:
 			_draw_chair()
 		"bed":
 			_draw_bed()
+		"bed_red":  # pulled well up, tidy grey pillow
+			_draw_bed({"blanket": Color("a83232"), "pillow": Color("b9bcc2"), "top": -15.0, "fold": 10.0, "creases": 3, "slant": 8.0})
+		"bed_blue":  # lower blanket, wider cream pillow turned slightly, long creases
+			_draw_bed({"blanket": Color("3e5f9a"), "pillow": Color("d6d2c4"), "top": -9.0, "fold": 7.0, "creases": 4, "slant": -6.0, "pillow_w": 32.0, "pillow_h": 17.0, "pillow_tilt": 0.06})
+		"bed_brown":  # thick folded band, small darker pillow, few creases
+			_draw_bed({"blanket": Color("7a5230"), "pillow": Color("a89f8c"), "top": -12.0, "fold": 12.0, "creases": 2, "slant": 10.0, "pillow_w": 28.0, "pillow_h": 20.0, "pillow_tilt": -0.05})
 		"fireplace_wall":
 			_draw_fireplace_wall(rng)
 		"desk_empty":
@@ -257,10 +263,20 @@ func _draw() -> void:
 			_draw_desk(true)
 		"barrel_fallen":
 			_draw_barrel_fallen()
+		"beer_tap":
+			_draw_beer_tap()
 		"bench_wood":
 			_draw_bench_wood()
 		"water_trough":
 			_draw_water_trough()
+		"bottle_cabinet":
+			_draw_bottle_cabinet(rng)
+		"crate_slat":
+			_draw_crate_slat(false, rng)
+		"crate_slat_open":
+			_draw_crate_slat(true, rng)
+		"book_shelf":
+			_draw_book_shelf(rng)
 		"table_clear":
 			_draw_table_top(Vector2(80, 44))
 		"table_small":
@@ -271,10 +287,18 @@ func _draw() -> void:
 			_draw_cup()
 		"plate":
 			_draw_plate()
-		"chair_red":
-			_draw_comfy_chair(Color("a3322c"), Color("6e1f1c"))
-		"chair_brown":
-			_draw_comfy_chair(Color("8a5a34"), Color("55341a"))
+		"chair_small":
+			_draw_chair_small()
+		"chair_comfy_red":
+			_draw_chair_comfy(Color("9a2424"), Color("b73636"), Color("5e1212"))
+		"chair_comfy_black":
+			_draw_chair_comfy(Color("2c2c32"), Color("45454d"), Color("131316"))
+		"stool":
+			_draw_stool(false)
+		"stool_padded":
+			_draw_stool(true)
+		"oven":
+			_draw_oven()
 		"well":
 			_draw_well(rng)
 		"torch":
@@ -349,8 +373,6 @@ func _draw() -> void:
 			_draw_small_fire(rng)
 		"charred_beams":
 			_draw_charred_beams(rng)
-		"ash_pile":
-			_draw_ash_pile(rng)
 		"burnt_tree":
 			_draw_burnt_tree(rng)
 		"burning_barrel":
@@ -414,6 +436,59 @@ func _draw_barrel() -> void:
 		draw_circle(Vector2.ZERO, 14.0, Color(1, 0.9, 0.6, _hit_flash * 3.0))
 
 
+## A barrel lying on its side along X, with a brass tap in the +X end. Rotate it to face the room.
+func _draw_beer_tap() -> void:
+	var brass := Color("c9a227")
+	var brass_dark := Color("7a6112")
+	var half_len := 17.0
+	var ends := 9.5
+	var mid := 12.5
+	var steps := 12
+	var top := PackedVector2Array()
+	var bottom := PackedVector2Array()
+	for i in steps + 1:
+		var x := -half_len + 2.0 * half_len * float(i) / float(steps)
+		var h := ends + (mid - ends) * cos(x / half_len * PI * 0.5)
+		top.append(Vector2(x, -h))
+		bottom.append(Vector2(x, h))
+	var outline := PackedVector2Array(top)
+	for i in range(steps, -1, -1):
+		outline.append(bottom[i])
+	var shadow := PackedVector2Array()
+	for p in outline:
+		shadow.append(p + _u(Vector2(3, 4)))
+	draw_colored_polygon(shadow, MapData.shadow_color(0.3))
+	# Tap sticking out of the end, drawn first so the barrel overlaps its root.
+	draw_rect(Rect2(half_len - 2.0, -2.0, 9.0, 4.0), brass)
+	draw_rect(Rect2(half_len - 2.0, -2.0, 9.0, 4.0), brass_dark, false, 1.0)
+	draw_rect(Rect2(half_len + 5.0, -3.5, 2.5, 7.0), brass_dark)  # spout lip
+	draw_line(Vector2(half_len + 2.0, 0.0), Vector2(half_len + 0.5, -6.5), Color("3a2412"), 2.0)  # handle
+	draw_circle(Vector2(half_len + 0.3, -7.0), 1.6, Color("5a3a1e"))
+	# Barrel body: staves following the bulge, a highlight and a dark lower edge.
+	draw_colored_polygon(outline, Color("8a5a2e"))
+	for r in [-0.66, -0.33, 0.0, 0.33, 0.66]:
+		var pts := PackedVector2Array()
+		for i in steps + 1:
+			pts.append(Vector2(top[i].x, bottom[i].y * r))
+		draw_polyline(pts, Color("5a3a1c"), 1.0)
+	var hl := PackedVector2Array()
+	for i in steps + 1:
+		hl.append(Vector2(top[i].x, bottom[i].y * -0.5))
+	draw_polyline(hl, Color(1, 0.85, 0.6, 0.18), 2.5)
+	draw_polyline(bottom, Color(0.1, 0.05, 0.02, 0.35), 2.5)
+	# Iron hoops near each end, then the outline and the tapped end.
+	for hx in [-10.0, 10.0]:
+		var h := ends + (mid - ends) * cos(hx / half_len * PI * 0.5)
+		draw_line(Vector2(hx, -h), Vector2(hx, h), Color("2d2d2d"), 1.8)
+	var closed := PackedVector2Array(outline)
+	closed.append(outline[0])
+	draw_polyline(closed, Color("2b1a0b"), 1.5)
+	draw_line(Vector2(half_len, -ends + 1.0), Vector2(half_len, ends - 1.0), Color("3a2410"), 2.0)
+	draw_circle(Vector2(half_len - 0.5, 0.0), 1.6, brass)  # tap root
+	if _hit_flash > 0.0:
+		draw_colored_polygon(outline, Color(1, 0.9, 0.6, _hit_flash * 3.0))
+
+
 func _draw_crate() -> void:
 	draw_rect(Rect2(Vector2(-16, -16) + _u(Vector2(3, 4)), Vector2(32, 32)), MapData.shadow_color(0.3))
 	draw_rect(Rect2(-16, -16, 32, 32), Color("7a5530"))
@@ -438,6 +513,87 @@ func _draw_crate() -> void:
 	draw_rect(Rect2(-11, -11, 22, 22), Color("5e4023"), false, 2.0)
 	draw_line(Vector2(-11, -11), Vector2(11, 11), Color("5e4023"), 2.0)
 	draw_line(Vector2(11, -11), Vector2(-11, 11), Color("5e4023"), 2.0)
+
+
+## Bookshelf from above, back (-Y) against the wall: a dark wooden frame with a shelf full of
+## books standing in a row (their tops show as colored slabs of varying height), a few leaning.
+func _draw_book_shelf(rng: RandomNumberGenerator) -> void:
+	var edge := Color("2b1a0b")
+	var r := Rect2(-44, -11, 88, 22)
+	draw_rect(Rect2(r.position + _u(Vector2(4, 5)), r.size), MapData.shadow_color(0.3))
+	draw_rect(r, Color("4d321a"))
+	draw_rect(Rect2(-41, -8, 82, 16), Color("2e1c0c"))  # shelf interior
+	draw_rect(Rect2(-41, 5, 82, 3), Color("6a4526"))  # front lip
+	var cols := [Color("7a2a2a"), Color("2f4a6e"), Color("3f5f33"), Color("8a6a2c"), Color("5a3a6a"), Color("6a4526"), Color("a8a08a")]
+	var x := -39.0
+	while x < 37.0:
+		var w := rng.randf_range(3.0, 5.5)
+		if x + w > 39.0:
+			break
+		var h := rng.randf_range(9.0, 13.0)
+		var col: Color = cols[rng.randi() % cols.size()]
+		var lean := rng.randf() < 0.15
+		if lean:
+			draw_set_transform(Vector2(x + w * 0.5, -7.0 + h * 0.5), rng.randf_range(-0.2, 0.2), Vector2.ONE)
+		else:
+			draw_set_transform(Vector2(x + w * 0.5, -7.0 + h * 0.5), 0.0, Vector2.ONE)
+		var b := Rect2(-w * 0.5, -h * 0.5, w, h)
+		draw_rect(b, col)
+		draw_rect(Rect2(b.position.x, b.position.y, w, 1.5), col.lightened(0.3))  # lit top edge
+		draw_rect(b, col.darkened(0.6), false, 0.7)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		x += w + rng.randf_range(0.0, 0.8)
+	draw_rect(r, edge, false, 2.0)
+	for px in [-44.0, 0.0, 44.0]:  # side and middle uprights
+		draw_rect(Rect2(px - 2.0, -11, 4, 22), Color("4d321a"))
+		draw_rect(Rect2(px - 2.0, -11, 4, 22), edge, false, 1.0)
+
+
+## Decorative slatted crate from above. Closed: lid planks with two iron straps and nails.
+## Open: lid off, straw and bottle tops showing inside, the lid planks leaning against one side.
+func _draw_crate_slat(open: bool, rng: RandomNumberGenerator) -> void:
+	var edge := Color("2b1a0b")
+	var r := Rect2(-16, -16, 32, 32)
+	draw_rect(Rect2(r.position + _u(Vector2(3, 4)), r.size), MapData.shadow_color(0.3))
+	draw_rect(r, Color("6a4526"))
+	if not open:
+		for i in 4:  # lid planks, alternating tone
+			var p := Rect2(-16, -16 + float(i) * 8.0, 32, 8)
+			draw_rect(p, Color("86602f") if i % 2 == 0 else Color("77532a"))
+			draw_line(p.position, p.position + Vector2(32, 0), Color("3b2410"), 1.0)
+			draw_line(p.position + Vector2(3, 3), p.position + Vector2(12 + float(i) * 3.0, 3), Color(0.2, 0.1, 0.03, 0.35), 0.8)  # grain
+		for x in [-10.0, 10.0]:  # iron straps with nails
+			draw_rect(Rect2(x - 2.0, -16, 4, 32), Color("3a3a40"))
+			for y in [-11.0, 0.0, 11.0]:
+				draw_circle(Vector2(x, y), 0.9, Color("a0a0a8"))
+		draw_rect(r, edge, false, 2.0)
+		return
+	draw_rect(r, edge, false, 2.0)
+	var inner := Rect2(-13, -13, 26, 26)
+	draw_rect(inner, Color("2a1a0c"))
+	draw_rect(inner, Color("b89a52"))  # straw packing
+	for i in 7:
+		var a := Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12))
+		draw_line(a, a + Vector2(rng.randf_range(-5, 5), rng.randf_range(-5, 5)), Color("8c7236"), 1.0)
+	var glass := [Color("2f6b3c"), Color("5a3416"), Color("3a5a78")]
+	var k := 0
+	for gx in [-7.0, 7.0]:
+		for gy in [-7.0, 7.0]:
+			var c := Vector2(gx, gy) + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			var col: Color = glass[k % glass.size()]
+			k += 1
+			draw_circle(c + _u(Vector2(1, 1.4)), 4.4, MapData.shadow_color(0.35))
+			draw_circle(c, 4.4, col)
+			draw_circle(c, 4.4, col.darkened(0.6), false, 1.0)
+			draw_circle(c, 2.0, col.darkened(0.5))
+			draw_circle(c + Vector2(-1.4, -1.4), 0.8, Color(1, 1, 1, 0.5))
+	draw_rect(Rect2(-13, -13, 26, 5), Color(0, 0, 0, 0.25))  # inner shadow under the back rim
+	draw_rect(inner, Color("1a1008"), false, 1.2)
+	draw_set_transform(Vector2(12, -21), 0.3, Vector2.ONE)  # lid propped on the back edge
+	draw_rect(Rect2(-14, -4, 28, 8), Color("86602f"))
+	draw_line(Vector2(-14, 0), Vector2(14, 0), Color("3b2410"), 1.0)
+	draw_rect(Rect2(-14, -4, 28, 8), edge, false, 1.5)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## Plank-top furniture in the hand-painted tavern style: warm boards running along the long side,
@@ -591,6 +747,67 @@ func _draw_chair() -> void:
 	draw_circle(Vector2(9, -8.5), 1.8, Color("2b1a0b"))
 
 
+## Upholstered armchair from above, backrest toward -Y: a thick padded back, two rolled arms and
+## a cushioned seat, in the given fabric colors (main, lighter highlight, dark shade/outline).
+func _draw_chair_comfy(main: Color, light: Color, dark: Color) -> void:
+	draw_rect(Rect2(Vector2(-15, -15) + _u(Vector2(3, 4)), Vector2(30, 30)), MapData.shadow_color(0.3))
+	# Body (arms and back share one block), then the parts on top.
+	draw_rect(Rect2(-15, -15, 30, 30), main)
+	draw_rect(Rect2(-15, -15, 30, 30), dark, false, 1.8)
+	# Backrest: thick padded band along the back edge with a button-tufted look.
+	draw_rect(Rect2(-14, -14, 28, 9), light.darkened(0.1))
+	draw_rect(Rect2(-14, -14, 28, 9), dark, false, 1.2)
+	for x in [-7.0, 0.0, 7.0]:
+		draw_circle(Vector2(x, -9.5), 1.0, dark)
+	# Arms: rolled sides, a highlight along each.
+	for sx in [-1.0, 1.0]:
+		var ax: float = -14.0 if sx < 0.0 else 9.0
+		draw_rect(Rect2(ax, -5, 5, 19), main.darkened(0.12))
+		draw_rect(Rect2(ax, -5, 5, 19), dark, false, 1.2)
+		draw_line(Vector2(ax + 2.5, -3), Vector2(ax + 2.5, 12), Color(1, 1, 1, 0.12), 1.0)
+	# Seat cushion between the arms.
+	draw_rect(Rect2(-8.5, -4, 17, 17), light)
+	draw_rect(Rect2(-8.5, -4, 17, 17), dark, false, 1.2)
+	draw_line(Vector2(-6, -1), Vector2(6, -1), Color(1, 1, 1, 0.18), 1.5)
+
+
+## Rectangular cast-iron oven from above, long side along X: a dark body with a grey top plate,
+## a round lid and a damper, a door handle on the front (+Y), and a chimney pipe leaving the
+## back (-Y) long side.
+func _draw_oven() -> void:
+	var edge := Color("14161a")
+	var body := Rect2(-28, -17, 56, 34)
+	draw_rect(Rect2(body.position + _u(Vector2(3, 4)), body.size), MapData.shadow_color(0.3))
+	# Chimney pipe out of the back: drawn first so the body overlaps its base.
+	draw_rect(Rect2(Vector2(-17, -36) + _u(Vector2(3, 4)), Vector2(10, 20)), MapData.shadow_color(0.3))
+	draw_rect(Rect2(-17, -36, 10, 20), Color("3a3f46"))
+	draw_rect(Rect2(-17, -36, 3, 20), Color("5a6169"))  # lit side of the pipe
+	draw_rect(Rect2(-17, -36, 10, 20), edge, false, 1.2)
+	draw_rect(Rect2(-18.5, -26, 13, 3), Color("2c3036"))  # joint collar
+	draw_rect(Rect2(-18.5, -26, 13, 3), edge, false, 1.0)
+	draw_rect(Rect2(-18.5, -38, 13, 3), Color("2c3036"))  # flange where it meets the wall
+	draw_rect(Rect2(-18.5, -38, 13, 3), edge, false, 1.0)
+	# Body and top plate.
+	draw_rect(body, Color("2c3036"))
+	draw_rect(body.grow(-2.5), Color("4b5159"))
+	draw_rect(Rect2(-25.5, -14.5, 51, 3), Color(1, 1, 1, 0.07))  # highlight along the back
+	draw_rect(body.grow(-5.0), Color("33383e"), false, 1.2)  # plate groove
+	# Round lid over the firebox (left, under the pipe) and a damper plate to the right.
+	draw_circle(Vector2(-12, -1), 9.0, Color("575e67"))
+	draw_circle(Vector2(-12, -1), 9.0, edge, false, 1.2)
+	draw_circle(Vector2(-12, -1), 3.0, Color("2e3237"))
+	draw_circle(Vector2(-12, -1), 3.0, edge, false, 1.0)
+	draw_circle(Vector2(10, -1), 6.0, Color("3a3f46"))
+	draw_circle(Vector2(10, -1), 6.0, edge, false, 1.2)
+	draw_circle(Vector2(10, -1), 2.4, Color("1d2025"))
+	# Door handle on the front edge and corner rivets.
+	draw_rect(Rect2(-6, 11, 12, 3), Color("8b8f95"))
+	draw_rect(Rect2(-6, 11, 12, 3), edge, false, 1.0)
+	for p in [Vector2(-22, -11), Vector2(22, -11), Vector2(-22, 11), Vector2(22, 11)]:
+		draw_circle(p, 1.2, Color("20242a"))
+	draw_rect(body, edge, false, 1.8)
+
+
 ## Tavern fireplace against a wall (back toward -Y): a chimney breast of fitted stones, an open
 ## firebox with burning logs and glowing coals, and a half-round flagstone hearth in front of it.
 func _draw_fireplace_wall(rng: RandomNumberGenerator) -> void:
@@ -669,18 +886,45 @@ func _shrink(pts: PackedVector2Array, by: float) -> PackedVector2Array:
 
 
 ## Bed, head (pillow) toward -Y.
-func _draw_bed() -> void:
+## `v` tweaks the variant: blanket / pillow colors, how far the blanket is pulled up (top, px),
+## the folded band height (fold), crease count and slant, and the pillow's size and sideways tilt.
+func _draw_bed(v: Dictionary = {}) -> void:
+	var blanket: Color = v.get("blanket", Color("7a8fb0"))
+	var pillow: Color = v.get("pillow", Color("b9bcc2"))
+	var top: float = v.get("top", -13.0)
+	var fold: float = v.get("fold", 9.0)
+	var creases: int = v.get("creases", 3)
+	var slant: float = v.get("slant", 8.0)
+	var pw: float = v.get("pillow_w", 30.0)
+	var ph: float = v.get("pillow_h", 19.0)
+	var ptilt: float = v.get("pillow_tilt", 0.0)
 	var edge := Color("2b1a0b")
+	var dark := blanket.darkened(0.3)
 	draw_rect(Rect2(Vector2(-23, -43) + _u(Vector2(5, 7)), Vector2(46, 86)), MapData.shadow_color(0.3))
-	draw_rect(Rect2(-23, -43, 46, 86), Color("6a4526"))  # frame
+	draw_rect(Rect2(-23, -43, 46, 86), Color("6a4526"))  # wooden frame
 	draw_rect(Rect2(-23, -43, 46, 86), edge, false, 2.0)
-	draw_rect(Rect2(-19, -34, 38, 74), Color("e8e0cc"))  # mattress
-	draw_rect(Rect2(-19, -4, 38, 44), Color("7a8fb0"))  # blanket
-	draw_rect(Rect2(-19, -4, 38, 8), Color("9aaccb"))  # folded edge
-	draw_rect(Rect2(-19, -4, 38, 44), edge, false, 1.2)
-	draw_rect(Rect2(-14, -31, 28, 18), Color("f4efe2"))  # pillow
-	draw_rect(Rect2(-14, -31, 28, 18), Color("8a8472"), false, 1.2)
-	draw_rect(Rect2(-23, -43, 46, 6), Color("4d321a"))  # headboard
+	draw_rect(Rect2(-21, -41, 42, 82), Color("4d321a"), false, 1.0)  # inner frame line
+	draw_rect(Rect2(-19, -37, 38, 76), Color("cfc6b0"))  # sheet / mattress
+	# Blanket covering most of the bed, with a turned-down band toward the pillow.
+	draw_rect(Rect2(-19, top, 38, 39.0 - top), blanket)
+	draw_rect(Rect2(-19, top, 38, fold), blanket.lightened(0.22))  # folded-over top edge
+	draw_line(Vector2(-19, top + fold), Vector2(19, top + fold), dark, 1.0)
+	# Soft creases running diagonally down the blanket.
+	var gap := 38.0 / float(creases + 1)
+	for i in creases:
+		var x0 := -19.0 + gap * float(i + 1) - slant * 0.5
+		draw_line(Vector2(x0, top + fold + 4.0), Vector2(x0 + slant, 36), Color(dark, 0.45), 1.0)
+		draw_line(Vector2(x0 + 2.0, top + fold + 4.0), Vector2(x0 + 2.0 + slant, 36), Color(1, 1, 1, 0.06), 1.0)
+	draw_rect(Rect2(-19, top, 38, 39.0 - top), dark, false, 1.2)
+	# Pillow at the head with a shaded lower edge, optionally slightly turned.
+	draw_set_transform(Vector2(0, -25.5), ptilt, Vector2.ONE)
+	var pr := Rect2(-pw * 0.5, -ph * 0.5, pw, ph)
+	draw_rect(pr, pillow)
+	draw_rect(Rect2(pr.position.x, pr.end.y - 6.0, pw, 6.0), pillow.darkened(0.14))
+	draw_rect(Rect2(pr.position.x + 2.0, pr.position.y + 2.0, pw - 4.0, 3.0), Color(1, 1, 1, 0.25))
+	draw_rect(pr, pillow.darkened(0.5), false, 1.2)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_rect(Rect2(-23, -43, 46, 5), Color("4d321a"))  # headboard
 
 
 func _draw_desk(papers: bool) -> void:
@@ -710,15 +954,59 @@ func _draw_desk(papers: bool) -> void:
 ## A barrel lying on its side (along X): staves, hoops and an open end with spilled liquid.
 func _draw_barrel_fallen() -> void:
 	var edge := Color("2b1a0b")
-	draw_rect(Rect2(Vector2(-17, -12) + _u(Vector2(3, 4)), Vector2(34, 24)), MapData.shadow_color(0.3))
-	draw_rect(Rect2(-17, -12, 34, 24), Color("6a4526"))
-	for y in [-6.0, 0.0, 6.0]:
-		draw_line(Vector2(-17, y), Vector2(17, y), Color("4d321a"), 1.0)
-	for x in [-9.0, 9.0]:  # iron hoops
-		draw_line(Vector2(x, -12), Vector2(x, 12), Color("3a3a40"), 2.5)
-	draw_rect(Rect2(-17, -12, 34, 24), edge, false, 1.8)
-	draw_circle(Vector2(-20, 4), 8.0, Color(0.25, 0.15, 0.08, 0.55))  # spill
-	draw_circle(Vector2(18, 0), 2.0, Color("3a2412"))  # open end
+	var half_len := 17.0
+	var ends := 9.5  # half-height at the ends
+	var mid := 12.5  # half-height at the belly
+	# Half-height at x: bulges toward the middle like a real cask.
+	var hh := func(x: float) -> float:
+		return ends + (mid - ends) * cos(x / half_len * PI * 0.5)
+	var top := PackedVector2Array()
+	var bottom := PackedVector2Array()
+	var shadow := PackedVector2Array()
+	var steps := 12
+	for i in steps + 1:
+		var x := -half_len + 2.0 * half_len * float(i) / float(steps)
+		var h: float = hh.call(x)
+		top.append(Vector2(x, -h))
+		bottom.append(Vector2(x, h))
+	var outline := PackedVector2Array(top)
+	for i in range(steps, -1, -1):
+		outline.append(bottom[i])
+	for p in outline:
+		shadow.append(p + _u(Vector2(3, 4)))
+	draw_colored_polygon(shadow, MapData.shadow_color(0.3))
+	draw_colored_polygon(outline, Color("8a5a2e"))
+	# Staves: curved lines following the bulge, with the middle ones lighter for a rounded look.
+	var rows := [-0.66, -0.33, 0.0, 0.33, 0.66]
+	for r in rows:
+		var pts := PackedVector2Array()
+		for i in steps + 1:
+			var x := -half_len + 2.0 * half_len * float(i) / float(steps)
+			var h: float = hh.call(x)
+			pts.append(Vector2(x, h * r))
+		draw_polyline(pts, Color("5a3a1c"), 1.0)
+	var hl := PackedVector2Array()
+	for i in steps + 1:
+		var x := -half_len + 2.0 * half_len * float(i) / float(steps)
+		var h: float = hh.call(x)
+		hl.append(Vector2(x, h * -0.5))
+	draw_polyline(hl, Color(1, 0.85, 0.6, 0.18), 2.5)
+	# Dark lower edge for depth.
+	draw_polyline(bottom, Color(0.1, 0.05, 0.02, 0.35), 2.5)
+	# Darker end caps, built from the outline points so they stay inside the barrel.
+	for cap in [[0, 2], [steps - 2, steps]]:
+		var poly := PackedVector2Array()
+		for i in range(cap[0], cap[1] + 1):
+			poly.append(top[i])
+		for i in range(cap[1], cap[0] - 1, -1):
+			poly.append(bottom[i])
+		draw_colored_polygon(poly, Color(0.12, 0.06, 0.02, 0.3))
+	for x in [-13.0, -5.5, 5.5, 13.0]:  # iron hoops
+		var h: float = hh.call(x)
+		draw_line(Vector2(x, -h), Vector2(x, h), Color("2e2e34"), 2.2)
+		draw_line(Vector2(x + 0.9, -h + 1.0), Vector2(x + 0.9, h - 1.0), Color(1, 1, 1, 0.12), 0.8)
+	draw_polyline(outline + PackedVector2Array([outline[0]]), edge, 1.6)
+
 
 
 func _draw_bench_wood() -> void:
@@ -730,6 +1018,41 @@ func _draw_bench_wood() -> void:
 	draw_rect(Rect2(-32, -10, 64, 20), edge, false, 2.0)
 	for x in [-26.0, 26.0]:  # legs seen as dark ends
 		draw_rect(Rect2(x - 2.0, -10, 4, 20), Color("4d321a"))
+
+
+## Wooden bottle rack seen from above, back (-Y) against the wall: a dark plank top with end posts,
+## a front rail, and a row of green, brown and clear bottles standing on it.
+func _draw_bottle_cabinet(rng: RandomNumberGenerator) -> void:
+	var edge := Color("2b1a0b")
+	var r := Rect2(-40, -12, 80, 24)
+	draw_rect(Rect2(r.position + _u(Vector2(4, 5)), r.size), MapData.shadow_color(0.3))
+	draw_rect(r, Color("5a3a1e"))
+	draw_rect(Rect2(-38, -10, 76, 11), Color("3b2410"))  # back shelf in shadow
+	draw_rect(Rect2(-38, 1, 76, 9), Color("6e4a28"))  # lit front shelf
+	draw_line(Vector2(-38, 1), Vector2(38, 1), Color("2b1a0b"), 1.0)
+	draw_rect(r, edge, false, 2.0)
+	for x in [-40.0, 40.0]:  # end posts
+		draw_rect(Rect2(x - 3.0, -12, 6, 24), Color("4d321a"))
+		draw_rect(Rect2(x - 3.0, -12, 6, 24), edge, false, 1.2)
+	var glass := [Color("2f6b3c"), Color("5a3416"), Color("3a5a78"), Color("b8c8c0"), Color("2f6b3c"), Color("5a3416")]
+	# Bottles lie on their side with the neck pointing out to the front (+Y), like a wine rack.
+	var n := 7
+	for i in n:
+		var x := -31.0 + float(i) * (62.0 / float(n - 1))
+		var col: Color = glass[(i + rng.randi() % 2) % glass.size()]
+		var b := Vector2(x, rng.randf_range(-0.8, 0.8))  # base centre of the bottle body
+		var edge_c := col.darkened(0.6)
+		var body := Rect2(b.x - 3.4, -9.0, 6.8, 13.0)
+		draw_rect(Rect2(body.position + _u(Vector2(1.2, 1.6)), body.size), MapData.shadow_color(0.35))
+		draw_rect(body, col)
+		draw_circle(Vector2(b.x, -9.0), 3.4, col)  # rounded base
+		draw_rect(Rect2(b.x - 1.5, 4.0, 3.0, 5.0), col.darkened(0.15))  # neck
+		draw_rect(Rect2(b.x - 1.8, 8.5, 3.6, 1.8), Color("c9a24a") if i % 3 != 1 else col.lightened(0.3))  # cork / foil
+		draw_rect(Rect2(b.x - 3.4, -3.0, 6.8, 5.0), Color("d8cfae"), true)  # paper label
+		draw_rect(Rect2(b.x - 3.4, -3.0, 6.8, 5.0), edge_c, false, 0.7)
+		draw_line(Vector2(b.x - 2.0, -8.0), Vector2(b.x - 2.0, 3.0), Color(1, 1, 1, 0.35), 1.0)  # glint
+		draw_line(Vector2(b.x - 3.4, -9.0), Vector2(b.x - 3.4, 4.0), edge_c, 0.8)
+		draw_line(Vector2(b.x + 3.4, -9.0), Vector2(b.x + 3.4, 4.0), edge_c, 0.8)
 
 
 func _draw_water_trough() -> void:
@@ -773,18 +1096,80 @@ func _draw_plate() -> void:
 	draw_circle(Vector2.ZERO, 5.2, Color("d8d0bc"), false, 1.0)
 
 
-## Padded armchair, backrest toward -Y: back cushion, two arms and a seat cushion.
-func _draw_comfy_chair(col: Color, dark: Color) -> void:
-	var edge := Color("1c120a")
-	draw_rect(Rect2(Vector2(-16, -16) + _u(Vector2(4, 5)), Vector2(32, 32)), MapData.shadow_color(0.3))
-	draw_rect(Rect2(-16, -16, 32, 32), dark)  # frame
-	draw_rect(Rect2(-16, -16, 32, 9), col)  # back
-	draw_rect(Rect2(-16, -9, 7, 25), col)  # left arm
-	draw_rect(Rect2(9, -9, 7, 25), col)  # right arm
-	draw_rect(Rect2(-9, -7, 18, 22), col.lightened(0.12))  # seat cushion
-	draw_rect(Rect2(-9, -7, 18, 22), dark, false, 1.2)
-	draw_circle(Vector2(0, 4), 1.2, dark)  # button
-	draw_rect(Rect2(-16, -16, 32, 32), edge, false, 2.0)
+## Small chair from above, backrest toward -Y: a rounded seat (lighter worn leather on a dark
+## wooden frame) with a thick curved backrest bowing out along the back edge.
+func _draw_chair_small() -> void:
+	var edge := Color("1e1006")
+	var frame := Color("4a2a12")
+	var wood := Color("6e4220")
+	# Shadow of the whole chair.
+	draw_rect(Rect2(Vector2(-8.5, -6.5) + _u(Vector2(3, 4)), Vector2(17, 15)), MapData.shadow_color(0.3))
+	# Seat: dark frame, then the worn leather pad with a soft highlight.
+	draw_rect(Rect2(-8.5, -6.5, 17, 15), frame)
+	draw_rect(Rect2(-6.5, -4.5, 13, 11), Color("7a6a3e"))
+	draw_rect(Rect2(-6.5, -4.5, 13, 4), Color("8f7e4c"))
+	draw_rect(Rect2(-6.5, -4.5, 13, 11), Color(0, 0, 0, 0.3), false, 1.0)
+	draw_rect(Rect2(-8.5, -6.5, 17, 15), edge, false, 1.5)
+	# Backrest: a curved band bowing out past the back edge of the seat.
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for i in 11:
+		var t := float(i) / 10.0
+		var x := lerpf(-10.0, 10.0, t)
+		var bow := 3.0 * (1.0 - pow(2.0 * t - 1.0, 2.0))  # 0 at the ends, 3 px in the middle
+		outer.append(Vector2(x, -8.0 - bow))
+		inner.append(Vector2(x * 0.9, -4.5 - bow * 0.6))
+	var band := PackedVector2Array(outer)
+	for i in range(inner.size() - 1, -1, -1):
+		band.append(inner[i])
+	draw_colored_polygon(band, wood)
+	draw_polyline(outer, Color(0.95, 0.7, 0.42, 0.4), 1.0)  # light along the top of the rail
+	band.append(band[0])
+	draw_polyline(band, edge, 1.3)
+	# Posts at the two back corners.
+	draw_circle(Vector2(-9.0, -7.0), 1.8, frame)
+	draw_circle(Vector2(9.0, -7.0), 1.8, frame)
+
+
+## Round stool from above. Plain: a wooden seat of a few boards with a dark rim and rim light.
+## Padded: a tufted leather cushion with brass studs round a thin wooden rim.
+func _draw_stool(padded: bool) -> void:
+	var r := 11.0
+	var edge := Color("1e1006")
+	draw_circle(_u(Vector2(3, 4)), r, MapData.shadow_color(0.32))
+	draw_circle(Vector2.ZERO, r, Color("4a2a12"))  # rim
+	if padded:
+		var leather := Color("6e3a22")
+		draw_circle(Vector2.ZERO, r - 2.0, leather)
+		draw_circle(Vector2(-1.5, -1.5), r - 4.5, leather.lightened(0.12))  # domed highlight
+		draw_circle(Vector2(-2.5, -2.5), 2.5, Color(1.0, 0.85, 0.65, 0.18))
+		for i in 4:  # tufting buttons
+			var a := TAU * float(i) / 4.0 + PI * 0.25
+			draw_circle(Vector2(cos(a), sin(a)) * 4.0, 0.9, leather.darkened(0.4))
+		for i in 12:  # brass studs round the edge
+			var a := TAU * float(i) / 12.0
+			draw_circle(Vector2(cos(a), sin(a)) * (r - 2.0), 0.8, Color("d8b04a"))
+	else:
+		var rad := r - 1.8
+		var base := Color("a2652f")
+		for i in 3:  # three boards across the seat
+			var y0 := -rad + rad * 2.0 / 3.0 * float(i)
+			var y1 := y0 + rad * 2.0 / 3.0
+			var tone := base.lightened(0.05 * float(i % 2)).darkened(0.06 * float(i))
+			var strip := PackedVector2Array()
+			for k in 7:
+				var y := lerpf(y0, y1, float(k) / 6.0)
+				strip.append(Vector2(-sqrt(maxf(rad * rad - y * y, 0.0)), y))
+			for k in range(6, -1, -1):
+				var y := lerpf(y0, y1, float(k) / 6.0)
+				strip.append(Vector2(sqrt(maxf(rad * rad - y * y, 0.0)), y))
+			draw_colored_polygon(strip, tone)
+			if i > 0:
+				var hw := sqrt(maxf(rad * rad - y0 * y0, 0.0))
+				draw_line(Vector2(-hw, y0), Vector2(hw, y0), Color("3a200c"), 1.0)
+		draw_arc(Vector2.ZERO, r - 1.0, PI, PI * 1.5, 10, Color(0.95, 0.7, 0.42, 0.45), 1.2)  # rim light
+		draw_arc(Vector2.ZERO, r - 1.0, 0.0, PI * 0.5, 10, Color(0, 0, 0, 0.35), 1.5)  # rim shade
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, edge, 1.5)
 
 
 func _draw_well(rng: RandomNumberGenerator) -> void:
@@ -1538,19 +1923,6 @@ func _draw_charred_beams(rng: RandomNumberGenerator) -> void:
 		for k in 3:  # cracked, glowing patches
 			var p := c + h * rng.randf_range(-0.8, 0.8)
 			draw_circle(p, rng.randf_range(0.8, 1.6), Color(1.0, 0.5, 0.12, 0.7))
-
-
-func _draw_ash_pile(rng: RandomNumberGenerator) -> void:
-	var base := _blob(28.0, 12, 0.2, rng)
-	draw_colored_polygon(base, Color(0.16, 0.15, 0.14, 0.9))
-	draw_colored_polygon(_blob(19.0, 10, 0.2, rng, _u(Vector2(-2, -3))), Color(0.32, 0.3, 0.28, 0.9))
-	draw_colored_polygon(_blob(9.0, 8, 0.25, rng, _u(Vector2(-4, -5))), Color(0.5, 0.48, 0.45, 0.85))
-	for i in 7:
-		var p := Vector2(rng.randf_range(-20, 20), rng.randf_range(-20, 20))
-		if rng.randf() < 0.4:
-			draw_circle(p, rng.randf_range(0.8, 1.5), Color(1.0, 0.5, 0.15, 0.85))
-		else:
-			draw_circle(p, rng.randf_range(1.0, 2.5), Color(0.08, 0.07, 0.06, 0.8))
 
 
 ## Dead tree stripped by fire: black boughs with a few embers still burning at the tips.

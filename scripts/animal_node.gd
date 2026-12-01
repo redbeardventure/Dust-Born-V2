@@ -25,12 +25,22 @@ var color_key := MapData.SNAKE_COLOR_DEFAULT  # snakes only: key into MapData.SN
 # `patrol` (inherited): closed area (3+ points) the animal wanders inside when idle; empty = strays
 # near where it was placed.
 
+var stay := false             # editor "Stay put": never wanders from where it was placed
+var start_facing := 0.0       # editor "Facing": initial direction (radians)
+var has_start_facing := false
+
 var _home := Vector2.ZERO
 var _chasing := false
 var _provoked := false
 var _phase := 0.0  # animation clock (legs / tail / snake wiggle)
 var _walk := 0.0  # 0 = standing, 1 = moving (eased); drives the rat's tail swish
 var _last_pos := Vector2.ZERO  # position last frame: legs and tail animate whenever it moves
+var _idle_t := 0.0      # horse: clock for the occasional tail swish / head movement
+const DEER_RUN_SPEED := 90.0  # px/s: faster than this the deer leaps instead of walking
+const DEER_WIDTH := 0.7       # the deer's body is squashed to this fraction of its width
+var _run := 0.0         # 0 = walking / standing, 1 = running (eased)
+var _leap_phase := 0.0
+var _lift := 0.0        # 0..1 height of the current leap
 
 
 func _ready() -> void:
@@ -39,7 +49,7 @@ func _ready() -> void:
 	_last_pos = position
 	_target = position
 	_wait = _rng.randf_range(0.2, 2.0)
-	_facing = Vector2.from_angle(_rng.randf() * TAU)
+	_facing = Vector2.from_angle(start_facing if has_start_facing else _rng.randf() * TAU)
 	_aim = _facing
 	_phase = _rng.randf() * TAU
 
@@ -66,9 +76,25 @@ func _process(delta: float) -> void:
 	if _hurt_flash > 0.0:
 		_hurt_flash = maxf(_hurt_flash - delta, 0.0)
 		queue_redraw()
+	if _facing != _aim:  # turn gradually toward where it wants to look
+		var diff := angle_difference(_facing.angle(), _aim.angle())
+		var max_turn := TURN_SPEED * delta
+		_facing = _aim if absf(diff) <= max_turn else _facing.rotated(signf(diff) * max_turn)
+		queue_redraw()
 	# Legs and tail follow actual movement: real-time walking and combat-turn runs (tweens) alike.
 	var moved := position.distance_to(_last_pos) > 0.05
+	var run_speed := position.distance_to(_last_pos) / maxf(delta, 0.0001)
 	_last_pos = position
+	if species == "deer":  # running (not wandering) makes it bound: _lift is the height of the leap
+		_run = move_toward(_run, 1.0 if run_speed > DEER_RUN_SPEED else 0.0, delta * 6.0)
+		if _run > 0.0:
+			_leap_phase += delta * 9.0
+		_lift = absf(sin(_leap_phase)) * _run
+		if _run > 0.0:
+			queue_redraw()
+	if species == "horse":  # tail and head idle motions run continuously
+		_idle_t += delta
+		queue_redraw()
 	var walk_before := _walk
 	_walk = move_toward(_walk, 1.0 if moved else 0.0, delta * 4.0)
 	if moved or _walk != walk_before:
@@ -151,6 +177,8 @@ func _flee_process(player: Node2D, delta: float) -> void:
 		else:
 			_wander_step(delta)
 		return
+	if not _facing_ready():
+		return  # swing round to face away first, then bolt
 	var step := minf(_speed() * 2.0 * delta, _flee_left)
 	if not _map_rect().grow(-2.0).has_point(global_position + _flee_dir * (step + 2.0)):
 		queue_free()  # ran off the edge of the map
@@ -209,14 +237,14 @@ func _hostile_step(player: Node2D, delta: float) -> bool:
 			_cooldown = BITE_COOLDOWN
 			_bite(player)
 		return false
-	return _move(_facing, _speed() * delta)
+	if not _facing_ready():
+		return false  # turn to face the player first
+	return _move(_aim, _speed() * delta)
 
 
 func _face(to: Vector2) -> void:
 	if to.length() > 0.5:
-		_facing = to.normalized()
-		_aim = _facing
-		queue_redraw()
+		_aim = to.normalized()  # the body swings round to it in _process, not a snap
 
 
 func _bite(foe: Node2D) -> void:
@@ -244,15 +272,18 @@ func take_combat_turn(foe: Node2D) -> void:
 		return
 	var dest := global_position
 	for f in [1.0, 0.75, 0.5, 0.25]:
-		var cand: Vector2 = global_position + _facing * want * float(f)
-		if not _blocked(cand + _facing * 8.0):
+		var cand: Vector2 = global_position + _aim * want * float(f)
+		if not _blocked(cand + _aim * 8.0):
 			dest = cand
 			break
 	if dest.distance_to(global_position) < 4.0:
 		return  # boxed in this turn
 	var secs := dest.distance_to(global_position) / (COMBAT_WALK_SPEED * _speed() / 100.0)
-	combat_walk_time = secs + 0.25  # Combat waits for the run (and the bite) to play out
+	var turn := _turn_secs()
+	combat_walk_time = turn + secs + 0.25  # Combat waits for the turn, the run and the bite
 	var tw := create_tween()
+	if turn > 0.0:
+		tw.tween_interval(turn)  # turn to face it before running
 	tw.tween_property(self, "position", position + (dest - global_position), secs)
 	tw.tween_callback(func() -> void:
 		if is_instance_valid(foe) and global_position.distance_to(foe.global_position) <= _bite_reach():
@@ -264,9 +295,7 @@ func take_combat_turn(foe: Node2D) -> void:
 func idle_step() -> float:
 	if hp <= 0:
 		return 0.0
-	_facing = _facing.rotated(_rng.randf_range(-0.9, 0.9))
-	_aim = _facing
-	queue_redraw()
+	_aim = _facing.rotated(_rng.randf_range(-0.9, 0.9))
 	return 0.4
 
 
@@ -283,6 +312,8 @@ func face_toward(pos: Vector2) -> void:
 
 
 func _wander_step(delta: float) -> bool:
+	if stay:
+		return false
 	if _wait > 0.0:
 		_wait -= delta
 		return false
@@ -291,8 +322,10 @@ func _wander_step(delta: float) -> bool:
 		_target = _pick_wander_target()
 		_wait = _rng.randf_range(0.8, 3.0)
 		return false
-	_facing = to.normalized()
-	if not _move(_facing, _speed() * 0.45 * delta):
+	_aim = to.normalized()
+	if not _facing_ready():
+		return false  # turn first, then walk
+	if not _move(_aim, _speed() * 0.45 * delta):
 		_target = position  # blocked: pick a new spot next time
 		_wait = _rng.randf_range(0.3, 1.0)
 		return false
@@ -396,7 +429,11 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, mr, Color(1.0, 0.85, 0.25, 0.35))
 		draw_arc(Vector2.ZERO, mr, 0.0, TAU, 28, Color(1.0, 0.85, 0.25, 0.95), 2.5)
 	if species != "rat":  # the rat draws its own angular shadow
-		draw_circle(Vector2(2, 3) * s, 11.0 * s, MapData.shadow_color(0.28))
+		var shadow_r := 11.0 * s
+		if species == "deer":  # narrower, and shrinking/fading while it is in the air
+			draw_colored_polygon(_ellipse(Vector2(2, 3) * s, 13.0 * s * (1.0 - 0.2 * _lift), 11.0 * s * DEER_WIDTH * (1.0 - 0.3 * _lift), 20), MapData.shadow_color(0.28 - 0.1 * _lift))
+		else:
+			draw_circle(Vector2(2, 3) * s, shadow_r, MapData.shadow_color(0.28))
 	draw_arc(Vector2.ZERO, 13.0 * s + 2.0, 0.0, TAU, 24, Color(ring, 0.65), 1.5)
 
 	# Everything below is drawn facing +x, then turned to face where the animal looks.
@@ -406,7 +443,12 @@ func _draw() -> void:
 			_draw_snake(s, body, dark)
 		"rat":
 			_draw_rat(s, body, dark, light, wag)
+		"horse":
+			_draw_horse(s, body)
 		"deer":
+			# Narrow body; at the top of a leap it is drawn bigger (closer to the camera).
+			var grow := 1.0 + 0.22 * _lift
+			draw_set_transform(Vector2.ZERO, _facing.angle(), Vector2(grow, grow * DEER_WIDTH))
 			_draw_deer(s, body)
 		_:
 			_draw_quadruped(s, body, dark, light, wag)
@@ -431,12 +473,14 @@ func _draw_deer(s: float, body: Color) -> void:
 	var horn := Color("e6d6ae")
 	var horn_dark := Color("c4b184")
 	var eye := Color.BLACK
-	var step := sin(_phase) * 2.0
+	var step := sin(_phase) * 2.0 * (1.0 - _run)
 
-	# Hooves: little dark diamonds under the body, stepping while it walks.
+	# Hooves: little dark diamonds under the body, stepping while it walks. In a leap the front
+	# hooves reach forward and the hind ones kick back, both pairs together.
 	for sy in [-1.0, 1.0]:
 		for fx in [7.0, -8.0]:
-			var c := Vector2(fx + step * sy * (1.0 if fx > 0.0 else -1.0), 6.6 * sy)
+			var reach := 5.0 * _lift * (1.0 if fx > 0.0 else -1.0)
+			var c := Vector2(fx + reach + step * sy * (1.0 if fx > 0.0 else -1.0), 6.6 * sy)
 			draw_colored_polygon(_pts(s, [c + Vector2(-1.8, 0), c + Vector2(0, -1.3), c + Vector2(1.8, 0), c + Vector2(0, 1.3)]), deep)
 
 	# Tail: a small point at the rump.
@@ -478,6 +522,86 @@ func _draw_deer(s: float, body: Color) -> void:
 	# Eyes
 	for sy in [-1.0, 1.0]:
 		draw_circle(Vector2(15.5, 2.3 * sy) * s, 0.8 * s, eye)
+
+
+## 0..1 pulse that is 0 most of the time and plays a short burst (`dur` s) once every `period` s.
+## `offset` keeps different animals / motions out of step.
+func _burst(period: float, dur: float, offset: float) -> float:
+	var k := fposmod(_idle_t + offset, period)
+	return sin(k / dur * PI) if k < dur else 0.0
+
+
+## Low-poly horse seen from above (flat-shaded like the deer): a long, narrow body, a mane along the
+## neck, a long tail and a head that turns now and then. Every few seconds the tail swishes
+## side to side and the head swings to one side. Facing +x, scaled by `s`.
+func _draw_horse(s: float, body: Color) -> void:
+	var hi := body.lightened(0.12)
+	var shade := body.darkened(0.2)
+	var deep := body.darkened(0.45)
+	var mane := body.darkened(0.55)
+	var step := sin(_phase) * 2.2
+	var o := _phase * 0.37  # per-animal timing offset (_phase starts random)
+	# Tail: swings from the rump, strongly during a swish, a little while walking.
+	var swish := _burst(5.3, 1.1, o) * sin((_idle_t + o) * 14.0)
+	var tail_ang := swish * 0.55 + sin(_phase) * 0.12 * _walk
+	# Head: now and then it turns to one side and lifts back.
+	var turn_dir := 1.0 if int(floor((_idle_t + o * 1.7) / 7.1)) % 2 == 0 else -1.0
+	var head_ang := _burst(7.1, 2.4, o * 1.7) * 0.5 * turn_dir
+
+	# Legs: hooves peeking out at each side, stepping while it walks.
+	for sy in [-1.0, 1.0]:
+		for fx in [8.0, -9.0]:
+			var c := Vector2(fx + step * sy * (1.0 if fx > 0.0 else -1.0), 5.6 * sy)
+			draw_colored_polygon(_pts(s, [c + Vector2(-1.8, 0), c + Vector2(0, -1.4), c + Vector2(1.8, 0), c + Vector2(0, 1.4)]), deep)
+
+	# Tail: a tapering fan of hair, rotated about the dock.
+	var dock := Vector2(-13.5, 0)
+	var tail := [Vector2(-13.5, -1.4), Vector2(-20, -2.2), Vector2(-26, -1.0), Vector2(-27, 0), Vector2(-26, 1.0), Vector2(-20, 2.2), Vector2(-13.5, 1.4)]
+	var tail_pts: Array = []
+	for p in tail:
+		tail_pts.append(dock + ((p as Vector2) - dock).rotated(tail_ang))
+	draw_colored_polygon(_pts(s, tail_pts), mane)
+
+	# Body: rounded rump, barrel, chest.
+	var body_shape := [Vector2(-14, -2.4), Vector2(-11, -5.0), Vector2(-3, -5.6), Vector2(5, -5.2),
+			Vector2(10, -3.4), Vector2(12, -2.0), Vector2(12, 2.0), Vector2(10, 3.4), Vector2(5, 5.2),
+			Vector2(-3, 5.6), Vector2(-11, 5.0), Vector2(-14, 2.4)]
+	draw_colored_polygon(_pts(s, body_shape), body)
+	draw_colored_polygon(_pts(s, [Vector2(-11, -5.0), Vector2(-3, -5.6), Vector2(5, -5.2), Vector2(10, -3.4),
+			Vector2(12, -2.0), Vector2(0, -0.8), Vector2(-12, -1.4), Vector2(-14, -2.4)]), hi)
+	draw_colored_polygon(_pts(s, [Vector2(-14, 2.4), Vector2(-11, 5.0), Vector2(-3, 5.6), Vector2(5, 5.2),
+			Vector2(10, 3.4), Vector2(12, 2.0), Vector2(0, 1.2), Vector2(-12, 1.6)]), shade)
+	# Saddle-blanket-free back: a darker spine line.
+	draw_polyline(_pts(s, [Vector2(-13, 0), Vector2(0, 0), Vector2(11, 0)]), deep, maxf(0.9 * s, 0.8))
+
+	# Neck + head, rotated about the base of the neck.
+	var pivot := Vector2(11, 0)
+	var neck := [Vector2(10, -3.2), Vector2(16, -2.6), Vector2(19, -2.2), Vector2(19, 2.2), Vector2(16, 2.6), Vector2(10, 3.2)]
+	var head := [Vector2(18, -2.6), Vector2(25, -2.3), Vector2(30, -1.5), Vector2(31, 0), Vector2(30, 1.5), Vector2(25, 2.3), Vector2(18, 2.6)]
+	var head_hi := [Vector2(18, -2.6), Vector2(25, -2.3), Vector2(30, -1.5), Vector2(31, 0), Vector2(19, 0)]
+	var head_lo := [Vector2(18, 2.6), Vector2(25, 2.3), Vector2(31, 0), Vector2(19, 0.4)]
+	var mane_pts := [Vector2(11, -1.3), Vector2(19, -1.0), Vector2(19, 1.0), Vector2(11, 1.3)]
+	var ears := [[Vector2(18.5, -2.2), Vector2(17.0, -4.4), Vector2(20.2, -3.0)], [Vector2(18.5, 2.2), Vector2(17.0, 4.4), Vector2(20.2, 3.0)]]
+	draw_colored_polygon(_pts(s, _spin_pts(neck, pivot, head_ang * 0.5)), body)
+	draw_colored_polygon(_pts(s, _spin_pts(head, pivot, head_ang)), body)
+	draw_colored_polygon(_pts(s, _spin_pts(head_hi, pivot, head_ang)), hi)
+	draw_colored_polygon(_pts(s, _spin_pts(head_lo, pivot, head_ang)), shade)
+	draw_colored_polygon(_pts(s, _spin_pts(mane_pts, pivot, head_ang * 0.5)), mane)
+	for e in ears:
+		draw_colored_polygon(_pts(s, _spin_pts(e, pivot, head_ang)), deep)
+	var nose := _spin_pts([Vector2(29.0, -1.0), Vector2(31.6, 0), Vector2(29.0, 1.0)], pivot, head_ang)
+	draw_colored_polygon(_pts(s, nose), Color("1a1410"))
+	for sy in [-1.0, 1.0]:
+		var ep: Array = _spin_pts([Vector2(24.0, 2.0 * sy)], pivot, head_ang)
+		draw_circle((ep[0] as Vector2) * s, 0.7 * s, Color.BLACK)
+
+
+## `pts` rotated by `ang` about `pivot`.
+func _spin_pts(pts: Array, pivot: Vector2, ang: float) -> Array:
+	var out: Array = []
+	for p in pts:
+		out.append(pivot + ((p as Vector2) - pivot).rotated(ang))
+	return out
 
 
 func _draw_quadruped(s: float, body: Color, dark: Color, light: Color, wag: float) -> void:

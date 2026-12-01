@@ -72,23 +72,29 @@ func _draw() -> void:
 	var t := thick
 	var dest := destination(_viewer())
 	var dark := dest == MapData.LEVEL_BASEMENT or _viewer() == MapData.LEVEL_BASEMENT
-	var wood := Color("5a3f26") if dark else Color("8a6338")
-	var wood_hi := Color("7a5733") if dark else Color("b08650")
-	var edge := Color(0.08, 0.05, 0.03)
+	# Same dark, purple-grey wood as the "Stairs: wood" textures.
+	var wood := Color("2e2220") if dark else Color("3a2c2a")
+	var wood_hi := Color("48372f") if dark else Color("5a4640")
+	var edge := Color(0.05, 0.03, 0.03)
 	var box := Rect2(-w * 0.5, -t * 0.5, w, t)
 	draw_rect(Rect2(box.position + Vector2(4, 5), box.size), MapData.shadow_color(0.3))
 	draw_rect(box, wood)
-	# Treads: the steps get lighter toward the top (the -y end).
-	var steps := maxi(int(t / 12.0), 3)
+	# Thin treads (about 8 px each): dark seam, narrow bright lip, then a fade darker toward the
+	# next riser. Steps get lighter toward the top (the -y end).
+	var steps := maxi(int(t / 8.0), 3)
+	var step_h := t / float(steps)
 	for i in steps:
-		var y0 := box.position.y + t * float(i) / float(steps)
-		var y1 := box.position.y + t * float(i + 1) / float(steps)
-		var f := 1.0 - float(i) / float(steps)
-		draw_rect(Rect2(box.position.x, y0, w, y1 - y0), wood.lerp(wood_hi, f))
-		draw_line(Vector2(box.position.x, y1), Vector2(box.end.x, y1), Color(edge, 0.75), 1.5)
+		var y0 := box.position.y + step_h * float(i)
+		var base := wood.lerp(wood_hi, 1.0 - float(i) / float(steps))
+		var bands := 4
+		for b in bands:
+			var f := float(b) / float(bands)
+			draw_rect(Rect2(box.position.x, y0 + step_h * f, w, step_h / float(bands) + 0.5), base.darkened(0.4 * f))
+		draw_rect(Rect2(box.position.x, y0 + 1.0, w, 1.5), base.lightened(0.25))  # lip
+		draw_line(Vector2(box.position.x, y0), Vector2(box.end.x, y0), Color(edge, 0.85), 1.0)  # seam
 	# Side rails.
-	draw_rect(Rect2(box.position.x, box.position.y, 4.0, t), Color("3a2818"))
-	draw_rect(Rect2(box.end.x - 4.0, box.position.y, 4.0, t), Color("3a2818"))
+	draw_rect(Rect2(box.position.x, box.position.y, 4.0, t), Color("1e1514"))
+	draw_rect(Rect2(box.end.x - 4.0, box.position.y, 4.0, t), Color("1e1514"))
 	draw_rect(box, edge, false, 2.0)
 	# Arrow along the stairs: it points up the steps (-y) when going up, down (+y) when going down.
 	var up := _going_up()
