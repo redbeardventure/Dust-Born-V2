@@ -22,7 +22,16 @@ static func change_scene(from: Node, path: String, label: String = "Loading...")
 	await tree.process_frame
 	await tree.process_frame  # drawn on screen before the (blocking) scene setup starts
 	var old := tree.current_scene
-	tree.change_scene_to_file(path)
+	# Load the scene file on a worker thread so the spinner keeps animating while it reads/parses.
+	ResourceLoader.load_threaded_request(path)
+	while is_instance_valid(s) and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await tree.process_frame
+	var packed := ResourceLoader.load_threaded_get(path) as PackedScene
+	if packed == null:
+		tree.change_scene_to_file(path)  # fall back to the plain (blocking) change
+	else:
+		await tree.process_frame  # one more drawn frame before the unavoidable main-thread setup
+		tree.change_scene_to_packed(packed)
 	# Wait for the new scene to be in place and ready, then a couple more frames so its first
 	# picture (and anything it awaits right away, e.g. physics) is up before the spinner goes.
 	while is_instance_valid(s) and (tree.current_scene == null or tree.current_scene == old or not tree.current_scene.is_node_ready()):
@@ -48,8 +57,9 @@ func _ready() -> void:
 	add_child(_icon)
 
 
-func _process(delta: float) -> void:
-	_angle = fmod(_angle + delta * TAU * 1.2, TAU)
+func _process(_delta: float) -> void:
+	# Driven by wall-clock time, so after a long frame it jumps to where it should be.
+	_angle = fmod(Time.get_ticks_msec() / 1000.0 * TAU * 1.2, TAU)
 	_icon.queue_redraw()
 
 

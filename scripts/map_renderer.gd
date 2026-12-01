@@ -1212,9 +1212,11 @@ func rebuild_animals() -> void:
 		node.dmg_min = int(a["dmg_min"])
 		node.dmg_max = int(a["dmg_max"])
 		node.aggro_tiles = float(a["aggro"])
-		node.color_key = str(a.get("color", MapData.SNAKE_COLOR_DEFAULT))
+		node.color_key = str(a.get("color", MapData.animal_color_default(str(a["species"]))))
 		node.patrol = a.get("patrol", PackedVector2Array())
 		node.stay = bool(a.get("stay", false))
+		node.saddled = bool(a.get("saddle", false))
+		node.size_scale = float(a.get("scale", 1.0))
 		node.start_facing = deg_to_rad(float(a.get("facing", 0.0)))
 		node.has_start_facing = a.has("facing")
 		node.animate = physics_enabled

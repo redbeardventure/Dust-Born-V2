@@ -127,6 +127,8 @@ var ungroup_btn: Button
 const ROTATE_STEP_DEG := 15.0  # rotate buttons and Q / E turn the selection by this much
 var animal_bar: PanelContainer
 var animal_aggro_panel: PanelContainer
+var animal_extra_panel: PanelContainer
+var animal_stats_panel: PanelContainer
 var animal_species_opt: OptionButton
 var animal_disp_opt: OptionButton
 var animal_color_opt: OptionButton  # snake colour (only used when the type is Snake)
@@ -169,6 +171,8 @@ var animal_speed_spin: SpinBox
 var animal_actions_spin: SpinBox
 var animal_facing_spin: SpinBox
 var animal_stay_check: CheckBox
+var animal_saddle_check: CheckBox
+var animal_scale_spin: SpinBox
 var patrol_btn: Button
 var clear_patrol_btn: Button
 var animal_patrol_btn: Button
@@ -1233,22 +1237,28 @@ func _build_animal_bar() -> void:
 	animal_disp_opt.item_selected.connect(func(_i: int) -> void: _on_animal_changed())
 	_row(row, "Attitude", animal_disp_opt, 52)
 	animal_color_opt = OptionButton.new()
-	for k in MapData.SNAKE_COLORS:
-		animal_color_opt.add_item(str(MapData.SNAKE_COLORS[k][0]))
-	animal_color_opt.select(maxi(MapData.SNAKE_COLORS.keys().find(MapData.SNAKE_COLOR_DEFAULT), 0))
-	animal_color_opt.custom_minimum_size.x = 80
-	animal_color_opt.tooltip_text = "Snake colour"
+	_fill_animal_colors(MapData.ANIMAL_DEFAULT, "")
+	animal_color_opt.custom_minimum_size.x = 120
+	animal_color_opt.tooltip_text = "Snake or horse colour"
 	animal_color_opt.item_selected.connect(func(_i: int) -> void: _on_animal_changed())
 	_row(row, "Color", animal_color_opt, 36)
 	var def: Dictionary = MapData.ANIMALS[MapData.ANIMAL_DEFAULT]
 	var changed := func(_v: float) -> void: _on_animal_changed()
-	animal_hp_spin = _spin(row, "Health", 1, 999, def["hp"], 1, changed)
-	animal_dmg_min_spin = _spin(row, "Damage", 0, 999, def["dmg_min"], 1, func(v: float) -> void:
+	# The settings are split over several small panels in the top stack, which wraps them onto
+	# new lines as needed so none run off the right edge of the screen.
+	animal_stats_panel = PanelContainer.new()
+	animal_stats_panel.visible = false
+	_top_stack().add_child(animal_stats_panel)
+	var row_s := HBoxContainer.new()
+	row_s.add_theme_constant_override("separation", 8)
+	animal_stats_panel.add_child(row_s)
+	animal_hp_spin = _spin(row_s, "Health", 1, 999, def["hp"], 1, changed)
+	animal_dmg_min_spin = _spin(row_s, "Damage", 0, 999, def["dmg_min"], 1, func(v: float) -> void:
 		if animal_dmg_max_spin.value < v:
 			animal_dmg_max_spin.set_value_no_signal(v)
 		_on_animal_changed())
 	animal_dmg_min_spin.tooltip_text = "Least damage one bite does"
-	animal_dmg_max_spin = _spin(row, "to", 0, 999, def["dmg_max"], 1, func(v: float) -> void:
+	animal_dmg_max_spin = _spin(row_s, "to", 0, 999, def["dmg_max"], 1, func(v: float) -> void:
 		if animal_dmg_min_spin.value > v:
 			animal_dmg_min_spin.set_value_no_signal(v)
 		_on_animal_changed())
@@ -1263,7 +1273,7 @@ func _build_animal_bar() -> void:
 	# Max 9 tiles = NPC hearing range (see AnimalNode.PROVOKED_RANGE).
 	animal_aggro_spin = _spin(row2, "Aggro (tiles)", 0, 9, def["aggro"], 0.5, changed)
 	animal_aggro_spin.tooltip_text = "Aggressiveness: how close (in tiles, max 9) the player can get before a hostile animal attacks and starts a fight"
-	animal_xp_spin = _spin(row2, "XP", 0, 99999, def["xp"], 1, changed)
+	animal_xp_spin = _spin(row_s, "XP", 0, 99999, def["xp"], 1, changed)
 	animal_xp_spin.tooltip_text = "Experience points the player earns for killing this animal"
 	animal_actions_spin = _spin(row2, "Actions/turn", 1, MapData.MAX_ACTIONS, 1, 1, changed)
 	animal_actions_spin.tooltip_text = "Actions per turn: how many times this animal can run / bite in each of its combat turns"
@@ -1271,10 +1281,24 @@ func _build_animal_bar() -> void:
 	animal_speed_spin.tooltip_text = "Speed: how many tiles this animal can run in one action"
 	animal_facing_spin = _spin(row2, "Facing°", 0, 359, 0, 1, changed)
 	animal_facing_spin.tooltip_text = "Direction the animal faces (0 = right, 90 = down, 180 = left, 270 = up)"
-	animal_stay_check = _check(row2, "Stay put", false, func(_on: bool) -> void: _on_animal_changed())
+	# Checkboxes and patrol buttons get a third panel, so the second one doesn't run off-screen either.
+	animal_extra_panel = PanelContainer.new()
+	animal_extra_panel.visible = false
+	_top_stack().add_child(animal_extra_panel)
+	var row3 := HBoxContainer.new()
+	row3.add_theme_constant_override("separation", 8)
+	animal_extra_panel.add_child(row3)
+	animal_stay_check = _check(row3, "Stay put", false, func(_on: bool) -> void: _on_animal_changed())
 	animal_stay_check.tooltip_text = "The animal stays exactly where it is placed (no wandering), still turning to face / chase the player if hostile"
-	animal_patrol_btn = _button(row2, "Draw patrol area", _start_patrol_draw)
-	animal_clear_patrol_btn = _button(row2, "Clear patrol", _clear_patrol)
+	animal_saddle_check = _check(row3, "Saddle", false, func(_on: bool) -> void: _on_animal_changed())
+	animal_saddle_check.tooltip_text = "Horses only: the horse wears a saddle"
+	animal_saddle_check.disabled = MapData.ANIMAL_DEFAULT != "horse"
+	animal_scale_spin = _spin(row3, "Size", 0.5, 2.0, 1.0, 0.05, changed)
+	animal_scale_spin.tooltip_text = "Horses only: size multiplier (1 = normal)"
+	animal_scale_spin.editable = MapData.ANIMAL_DEFAULT == "horse"
+	(animal_scale_spin.get_parent().get_child(0) as Label).custom_minimum_size.x = 30.0
+	animal_patrol_btn = _button(row3, "Draw patrol area", _start_patrol_draw)
+	animal_clear_patrol_btn = _button(row3, "Clear patrol", _clear_patrol)
 	# _spin's labels are wide (side-panel layout); shrink them so this bar stays compact.
 	for pair in [[animal_hp_spin, 46.0], [animal_dmg_min_spin, 56.0], [animal_dmg_max_spin, 18.0], [animal_xp_spin, 22.0], [animal_actions_spin, 76.0], [animal_speed_spin, 44.0], [animal_aggro_spin, 84.0], [animal_facing_spin, 52.0]]:
 		((pair[0] as Control).get_parent().get_child(0) as Label).custom_minimum_size.x = pair[1]
@@ -1289,8 +1313,25 @@ func _on_animal_species(i: int) -> void:
 	animal_dmg_min_spin.set_value_no_signal(def["dmg_min"])
 	animal_dmg_max_spin.set_value_no_signal(def["dmg_max"])
 	animal_aggro_spin.set_value_no_signal(def["aggro"])
-	animal_color_opt.disabled = MapData.ANIMALS.keys()[i] != "snake"
+	_fill_animal_colors(str(MapData.ANIMALS.keys()[i]), "")
+	animal_saddle_check.disabled = MapData.ANIMALS.keys()[i] != "horse"
+	animal_scale_spin.editable = MapData.ANIMALS.keys()[i] == "horse"
+	animal_scale_spin.set_value_no_signal(1.0)
 	_on_animal_changed()
+
+
+## Fills the Color dropdown with `species`' coats (snake or horse; disabled for the rest) and selects `key`.
+func _fill_animal_colors(species: String, key: String) -> void:
+	var colors := MapData.animal_colors(species)
+	animal_color_opt.clear()
+	for k in colors:
+		animal_color_opt.add_item(str(colors[k][0]))
+	var idx: int = colors.keys().find(key)
+	if idx < 0:
+		idx = maxi(colors.keys().find(MapData.animal_color_default(species)), 0)
+	if colors.size() > 0:
+		animal_color_opt.select(idx)
+	animal_color_opt.disabled = colors.is_empty()
 
 
 ## The Animal bar's settings as a new animal dictionary at `p`.
@@ -1304,9 +1345,12 @@ func _animal_from_ui(p: Vector2) -> Dictionary:
 	a["dmg_min"] = int(animal_dmg_min_spin.value)
 	a["dmg_max"] = maxi(int(animal_dmg_max_spin.value), int(a["dmg_min"]))
 	a["aggro"] = float(animal_aggro_spin.value)
-	a["color"] = MapData.SNAKE_COLORS.keys()[maxi(animal_color_opt.selected, 0)]
+	var colors := MapData.animal_colors(str(a["species"]))
+	a["color"] = colors.keys()[clampi(animal_color_opt.selected, 0, colors.size() - 1)] if colors.size() > 0 else MapData.animal_color_default(str(a["species"]))
 	a["facing"] = float(animal_facing_spin.value)
 	a["stay"] = animal_stay_check.button_pressed
+	a["saddle"] = animal_saddle_check.button_pressed
+	a["scale"] = float(animal_scale_spin.value) if str(a["species"]) == "horse" else 1.0
 	return a
 
 
@@ -2026,10 +2070,13 @@ func _sync_ui() -> void:
 			animal_dmg_min_spin.set_value_no_signal(int(a["dmg_min"]))
 			animal_dmg_max_spin.set_value_no_signal(int(a["dmg_max"]))
 			animal_aggro_spin.set_value_no_signal(float(a["aggro"]))
-			animal_color_opt.select(maxi(MapData.SNAKE_COLORS.keys().find(a.get("color", MapData.SNAKE_COLOR_DEFAULT)), 0))
-			animal_color_opt.disabled = a["species"] != "snake"
+			_fill_animal_colors(str(a["species"]), str(a.get("color", "")))
 			animal_facing_spin.set_value_no_signal(float(a.get("facing", 0.0)))
 			animal_stay_check.set_pressed_no_signal(bool(a.get("stay", false)))
+			animal_saddle_check.set_pressed_no_signal(bool(a.get("saddle", false)))
+			animal_saddle_check.disabled = a["species"] != "horse"
+			animal_scale_spin.set_value_no_signal(float(a.get("scale", 1.0)))
+			animal_scale_spin.editable = a["species"] == "horse"
 		"opening":
 			var o: Dictionary = data["openings"][sel_idx]
 			opening_kind_opt.select(maxi(MapData.OPENING_KINDS.keys().find(o["kind"]), 0))
@@ -2076,6 +2123,8 @@ func _update_light_box() -> void:
 	if animal_bar != null:
 		animal_bar.visible = sel_kind == "animal" or cur_tool == Tool.ANIMAL
 		animal_aggro_panel.visible = animal_bar.visible
+		animal_extra_panel.visible = animal_bar.visible
+		animal_stats_panel.visible = animal_bar.visible
 	if npc_bar != null:
 		npc_bar.visible = sel_kind == "npc" or cur_tool == Tool.NPC
 		patrol_btn.disabled = sel_kind != "npc"

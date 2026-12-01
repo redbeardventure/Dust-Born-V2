@@ -466,6 +466,30 @@ const SNAKE_COLORS := {
 	"black": ["Black", Color("26262a")],
 }
 const SNAKE_COLOR_DEFAULT := "orange"
+## Coat choices for horses (key -> [label, base colour]). Markings (spots, white face) are drawn
+## by AnimalNode from the key.
+const HORSE_COLORS := {
+	"brown": ["Brown", Color("7a4a2b")],
+	"brown_tan": ["Brown/tan", Color("9a6b42")],
+	"tan": ["Tan", Color("c49a64")],
+	"black": ["Black", Color("26221f")],
+	"blaze": ["Brown, white face", Color("7a4a2b")],
+	"black_blaze": ["Black, white face", Color("26221f")],
+}
+const HORSE_COLOR_DEFAULT := "brown"
+
+
+## Colour choices (key -> [label, colour]) an animal species offers; empty for the rest.
+static func animal_colors(species: String) -> Dictionary:
+	if species == "snake":
+		return SNAKE_COLORS
+	if species == "horse":
+		return HORSE_COLORS
+	return {}
+
+
+static func animal_color_default(species: String) -> String:
+	return HORSE_COLOR_DEFAULT if species == "horse" else SNAKE_COLOR_DEFAULT
 const ANIMAL_DEFAULT := "wolf"
 const ANIMAL_DISPOSITIONS := {
 	"friendly": "Friendly",
@@ -480,7 +504,7 @@ static func new_animal(species: String = ANIMAL_DEFAULT, pos: Vector2 = Vector2.
 	var def: Dictionary = ANIMALS[species]
 	return {"species": species, "pos": pos, "disposition": disposition, "hp": int(def["hp"]),
 			"dmg_min": int(def["dmg_min"]), "dmg_max": int(def["dmg_max"]), "aggro": float(def["aggro"]), "xp": int(def["xp"]), "actions": 1, "speed": int(def["move"]),
-			"color": SNAKE_COLOR_DEFAULT, "patrol": PackedVector2Array(), "facing": 0.0, "stay": false}
+			"color": animal_color_default(species), "patrol": PackedVector2Array(), "facing": 0.0, "stay": false, "saddle": false, "scale": 1.0}
 
 
 ## Wall openings: key -> [label, default width]
@@ -1120,8 +1144,9 @@ static func to_dict(d: Dictionary) -> Dictionary:
 		var ap: Vector2 = a["pos"]
 		out["animals"].append({"species": a["species"], "pos": [snappedf(ap.x, 0.01), snappedf(ap.y, 0.01)], "disposition": a["disposition"],
 				"hp": int(a["hp"]), "xp": int(a.get("xp", 0)), "actions": int(a.get("actions", 1)), "speed": int(a.get("speed", ANIMALS.get(str(a["species"]), ANIMALS[ANIMAL_DEFAULT])["move"])), "dmg_min": int(a["dmg_min"]), "dmg_max": int(a["dmg_max"]), "aggro": snappedf(float(a["aggro"]), 0.1),
-				"color": str(a.get("color", SNAKE_COLOR_DEFAULT)),
-				"facing": snappedf(float(a.get("facing", 0.0)), 0.1), "stay": bool(a.get("stay", false)),
+				"color": str(a.get("color", animal_color_default(str(a["species"])))),
+				"facing": snappedf(float(a.get("facing", 0.0)), 0.1), "stay": bool(a.get("stay", false)), "saddle": bool(a.get("saddle", false)),
+				"scale": snappedf(float(a.get("scale", 1.0)), 0.01),
 				"patrol": _pack(a.get("patrol", PackedVector2Array()))})
 	for o in d.get("openings", []):
 		var op: Vector2 = o["pos"]
@@ -1239,11 +1264,13 @@ static func from_dict(j: Dictionary) -> Dictionary:
 		an["actions"] = clampi(int(a.get("actions", 1)), 1, MAX_ACTIONS)
 		an["speed"] = clampi(int(a.get("speed", an["speed"])), 0, MAX_SPEED)
 		an["aggro"] = clampf(float(a.get("aggro", an["aggro"])), 0.0, 30.0)
-		var acol := str(a.get("color", SNAKE_COLOR_DEFAULT))
-		an["color"] = acol if SNAKE_COLORS.has(acol) else SNAKE_COLOR_DEFAULT
+		var acol := str(a.get("color", ""))
+		an["color"] = acol if animal_colors(str(an["species"])).has(acol) else animal_color_default(str(an["species"]))
 		an["patrol"] = _unpack(a.get("patrol", []))
 		an["facing"] = fposmod(float(a.get("facing", 0.0)), 360.0)
 		an["stay"] = bool(a.get("stay", false))
+		an["saddle"] = bool(a.get("saddle", false))
+		an["scale"] = clampf(float(a.get("scale", 1.0)), 0.5, 2.0)
 		d["animals"].append(an)
 	for o in j.get("openings", []):
 		var kind := str(o.get("kind", "door"))

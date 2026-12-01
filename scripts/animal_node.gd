@@ -21,7 +21,9 @@ var species := "wolf"
 var dmg_min := 5
 var dmg_max := 10
 var aggro_tiles := 8.0
-var color_key := MapData.SNAKE_COLOR_DEFAULT  # snakes only: key into MapData.SNAKE_COLORS
+var saddled := false  # horses only: wears a saddle
+var size_scale := 1.0  # multiplies the species' drawn size and body radius
+var color_key := MapData.SNAKE_COLOR_DEFAULT  # snakes / horses: key into MapData.SNAKE_COLORS / HORSE_COLORS
 # `patrol` (inherited): closed area (3+ points) the animal wanders inside when idle; empty = strays
 # near where it was placed.
 
@@ -36,6 +38,7 @@ var _phase := 0.0  # animation clock (legs / tail / snake wiggle)
 var _walk := 0.0  # 0 = standing, 1 = moving (eased); drives the rat's tail swish
 var _last_pos := Vector2.ZERO  # position last frame: legs and tail animate whenever it moves
 var _idle_t := 0.0      # horse: clock for the occasional tail swish / head movement
+var _idle_seed := 0     # horse: per-animal seed that makes those motions come at random moments
 const DEER_RUN_SPEED := 90.0  # px/s: faster than this the deer leaps instead of walking
 const DEER_WIDTH := 0.7       # the deer's body is squashed to this fraction of its width
 var _run := 0.0         # 0 = walking / standing, 1 = running (eased)
@@ -52,6 +55,8 @@ func _ready() -> void:
 	_facing = Vector2.from_angle(start_facing if has_start_facing else _rng.randf() * TAU)
 	_aim = _facing
 	_phase = _rng.randf() * TAU
+	_idle_seed = _rng.randi()
+	_idle_t = _rng.randf() * 100.0
 
 
 func _def() -> Dictionary:
@@ -64,7 +69,7 @@ func _speed() -> float:
 
 ## Rough body radius in px (how far its body reaches from its centre).
 func body_radius() -> float:
-	return 11.0 * float(_def()["size"])
+	return 11.0 * float(_def()["size"]) * size_scale
 
 
 ## Centre-to-centre distance at which a bite reaches the player.
@@ -413,10 +418,11 @@ func _ellipse(c: Vector2, rx: float, ry: float, n: int = 16) -> PackedVector2Arr
 
 func _draw() -> void:
 	var def := _def()
-	var s: float = float(def["size"])
+	var s: float = float(def["size"]) * size_scale
 	var body: Color = def["color"]
-	if species == "snake" and MapData.SNAKE_COLORS.has(color_key):
-		body = MapData.SNAKE_COLORS[color_key][1]
+	var coats := MapData.animal_colors(species)
+	if coats.has(color_key):
+		body = coats[color_key][1]
 	var dark := body.darkened(0.45)
 	var light := body.lightened(0.25)
 	if _hurt_flash > 0.0:
@@ -428,7 +434,7 @@ func _draw() -> void:
 		var mr := 13.0 * s + 5.0
 		draw_circle(Vector2.ZERO, mr, Color(1.0, 0.85, 0.25, 0.35))
 		draw_arc(Vector2.ZERO, mr, 0.0, TAU, 28, Color(1.0, 0.85, 0.25, 0.95), 2.5)
-	if species != "rat":  # the rat draws its own angular shadow
+	if species != "rat" and species != "horse":  # the rat and horse draw their own shaped shadows
 		var shadow_r := 11.0 * s
 		if species == "deer":  # narrower, and shrinking/fading while it is in the air
 			draw_colored_polygon(_ellipse(Vector2(2, 3) * s, 13.0 * s * (1.0 - 0.2 * _lift), 11.0 * s * DEER_WIDTH * (1.0 - 0.3 * _lift), 20), MapData.shadow_color(0.28 - 0.1 * _lift))
@@ -524,84 +530,205 @@ func _draw_deer(s: float, body: Color) -> void:
 		draw_circle(Vector2(15.5, 2.3 * sy) * s, 0.8 * s, eye)
 
 
-## 0..1 pulse that is 0 most of the time and plays a short burst (`dur` s) once every `period` s.
-## `offset` keeps different animals / motions out of step.
-func _burst(period: float, dur: float, offset: float) -> float:
-	var k := fposmod(_idle_t + offset, period)
-	return sin(k / dur * PI) if k < dur else 0.0
+## Occasional idle motion (horse): a 0..1 pulse that is 0 most of the time. Time is cut into windows
+## of about `period` s (each animal and `chan` gets its own window length and phase); in each window
+## the motion plays with probability `chance`, at a random moment, lasting about `dur` s.
+## Returns (pulse, side): side is a random direction and strength per window (±0.6..1).
+func _burst(period: float, dur: float, chan: int, chance: float = 0.7) -> Vector2:
+	var p := period * (0.75 + 0.5 * _h01(chan, -1))
+	var t := _idle_t + _h01(chan, -2) * p
+	var cycle := int(floor(t / p))
+	var side := (1.0 if _h01(chan + 20, cycle) < 0.5 else -1.0) * (0.6 + 0.4 * _h01(chan + 80, cycle))
+	if _h01(chan, cycle) > chance:
+		return Vector2(0.0, side)
+	var d := minf(dur * (0.7 + 0.6 * _h01(chan + 40, cycle)), p)
+	var local := t - float(cycle) * p - _h01(chan + 60, cycle) * (p - d)
+	return Vector2(sin(local / d * PI) if local >= 0.0 and local < d else 0.0, side)
 
 
-## Low-poly horse seen from above (flat-shaded like the deer): a long, narrow body, a mane along the
-## neck, a long tail and a head that turns now and then. Every few seconds the tail swishes
-## side to side and the head swings to one side. Facing +x, scaled by `s`.
+## Stable pseudo-random 0..1 for this animal, motion channel `chan` and window `n`.
+func _h01(chan: int, n: int) -> float:
+	return float(hash([_idle_seed, chan, n]) & 0xffff) / 65535.0
+
+
+## Horse seen from above (cartoon style, dark outline): a rounded rump, a slightly narrower waist,
+## broad shoulders, a long neck with a braided mane and a long head with the ears at the back and a
+## rounded, darker muzzle. Every few seconds the tail swishes and the head swings to one side; now
+## and then the head lowers to graze. Facing +x, scaled by `s`.
 func _draw_horse(s: float, body: Color) -> void:
 	var hi := body.lightened(0.12)
-	var shade := body.darkened(0.2)
+	var shade := body.darkened(0.18)
 	var deep := body.darkened(0.45)
 	var mane := body.darkened(0.55)
-	var step := sin(_phase) * 2.2
-	var o := _phase * 0.37  # per-animal timing offset (_phase starts random)
+	if color_key == "black" or color_key == "black_blaze":
+		mane = Color("0f0d0c")
+		hi = body.lightened(0.2)
+		deep = Color("0f0d0c")
+	var line := Color(0.07, 0.05, 0.04, 0.95)
+	var lw := maxf(0.75 * s, 0.9)
+	var step := sin(_phase) * 1.6
+	# Idle motions come at random moments per horse (see _burst), so a herd doesn't move in step.
 	# Tail: swings from the rump, strongly during a swish, a little while walking.
-	var swish := _burst(5.3, 1.1, o) * sin((_idle_t + o) * 14.0)
+	var sw := _burst(5.3, 1.1, 1, 0.65)
+	var swish_rate := 11.0 + 6.0 * _h01(2, -1)  # per-horse swish speed
+	var swish := sw.x * sin(_idle_t * swish_rate) * sw.y
 	var tail_ang := swish * 0.55 + sin(_phase) * 0.12 * _walk
-	# Head: now and then it turns to one side and lifts back.
-	var turn_dir := 1.0 if int(floor((_idle_t + o * 1.7) / 7.1)) % 2 == 0 else -1.0
-	var head_ang := _burst(7.1, 2.4, o * 1.7) * 0.5 * turn_dir
+	# Head: now and then it turns to a random side and back, by a random amount.
+	var turn := _burst(7.1, 2.4, 3, 0.6)
+	var head_ang := turn.x * 0.4 * turn.y
+	# Lowering the head (grazing): seen from above, neck and head shorten towards the chest, leaving
+	# mostly the ears and mane showing. Holds for a moment at the bottom.
+	var drop := clampf(_burst(11.3, 4.6, 5, 0.6).x * 1.6, 0.0, 1.0)
+	var squash := 1.0 - 0.6 * drop
 
-	# Legs: hooves peeking out at each side, stepping while it walks.
+	# Shapes. Half outlines run along the -y side from back to front and are mirrored across the spine.
+	var body_half := [Vector2(-15.2, 0), Vector2(-15.0, -1.7), Vector2(-14.3, -3.4), Vector2(-13.0, -4.8),
+			Vector2(-11.2, -5.7), Vector2(-9.0, -6.0), Vector2(-6.6, -5.6), Vector2(-4.0, -5.0), Vector2(-1.5, -5.0),
+			Vector2(1.5, -5.3), Vector2(4.0, -5.2), Vector2(6.3, -4.5), Vector2(7.9, -3.3), Vector2(8.8, -1.7), Vector2(9.0, 0)]
+	var body_shape := _mirror_half(body_half)
+	var neck_half := [Vector2(5.0, -3.9), Vector2(7.6, -3.65), Vector2(10.0, -3.4), Vector2(13.0, -3.0), Vector2(17.0, -2.7), Vector2(20.0, -2.6)]
+	var head_half := [Vector2(18.5, -2.5), Vector2(20.6, -2.6), Vector2(23.0, -2.1), Vector2(26.0, -1.8),
+			Vector2(28.6, -2.0), Vector2(30.4, -1.7), Vector2(31.3, -0.9), Vector2(31.6, 0)]
+	var pivot := Vector2(7, 0)  # base of the neck: the neck bends from here and shortens towards it
+	var neck := _neck_pts(_mirror_half(neck_half), pivot, squash, head_ang)
+	var head := _neck_pts(_mirror_half(head_half), pivot, squash, head_ang)
+	var dock := Vector2(-14.6, 0)
+	var tail: Array = []
+	for p: Vector2 in _mirror_half([Vector2(-14.6, -1.3), Vector2(-17.0, -1.7), Vector2(-19.4, -2.1), Vector2(-20.8, -1.3), Vector2(-21.4, 0)]):
+		tail.append(dock + (p - dock).rotated(tail_ang))
+
+	# Ground shadow: the whole silhouette merged into one shape (so overlaps don't darken), offset
+	# down-right in world space.
+	var sh := _pts(s, body_shape)
+	for part in [neck, head, tail]:
+		var merged := Geometry2D.merge_polygons(sh, _pts(s, part))
+		if merged.size() > 0:
+			var best: PackedVector2Array = merged[0]
+			for m: PackedVector2Array in merged:
+				if m.size() > best.size():
+					best = m
+			sh = best
+	var sh_off := Vector2(2.0, 3.0).rotated(-_facing.angle()) * s * 1.2
+	for i in sh.size():
+		sh[i] += sh_off
+	draw_colored_polygon(sh, MapData.shadow_color(0.28))
+
+	# Hooves peeking out under the shoulders and hips, stepping while it walks.
 	for sy in [-1.0, 1.0]:
-		for fx in [8.0, -9.0]:
-			var c := Vector2(fx + step * sy * (1.0 if fx > 0.0 else -1.0), 5.6 * sy)
-			draw_colored_polygon(_pts(s, [c + Vector2(-1.8, 0), c + Vector2(0, -1.4), c + Vector2(1.8, 0), c + Vector2(0, 1.4)]), deep)
+		for leg in [[5.0, 4.6], [-10.0, 5.5]]:
+			var fx: float = leg[0]
+			var c := Vector2(fx + step * sy * (1.0 if fx > 0.0 else -1.0), float(leg[1]) * sy)
+			var hoof := [c + Vector2(-1.6, 0), c + Vector2(0, -1.3), c + Vector2(1.6, 0), c + Vector2(0, 1.3)]
+			draw_colored_polygon(_pts(s, hoof), deep)
+			_horse_line(s, hoof, line, lw * 0.7)
 
-	# Tail: a tapering fan of hair, rotated about the dock.
-	var dock := Vector2(-13.5, 0)
-	var tail := [Vector2(-13.5, -1.4), Vector2(-20, -2.2), Vector2(-26, -1.0), Vector2(-27, 0), Vector2(-26, 1.0), Vector2(-20, 2.2), Vector2(-13.5, 1.4)]
-	var tail_pts: Array = []
-	for p in tail:
-		tail_pts.append(dock + ((p as Vector2) - dock).rotated(tail_ang))
-	draw_colored_polygon(_pts(s, tail_pts), mane)
+	# Tail: a short, fanned tuft of hair with a lighter strand down the middle.
+	draw_colored_polygon(_pts(s, tail), mane)
+	draw_polyline(_pts(s, [(tail[0] as Vector2).lerp(tail[tail.size() - 1], 0.5), tail[4]]), mane.lightened(0.18), maxf(0.5 * s, 0.6))
+	_horse_line(s, tail, line, lw)
 
-	# Body: rounded rump, barrel, chest.
-	var body_shape := [Vector2(-14, -2.4), Vector2(-11, -5.0), Vector2(-3, -5.6), Vector2(5, -5.2),
-			Vector2(10, -3.4), Vector2(12, -2.0), Vector2(12, 2.0), Vector2(10, 3.4), Vector2(5, 5.2),
-			Vector2(-3, 5.6), Vector2(-11, 5.0), Vector2(-14, 2.4)]
+	# Body, lit along the -y side and shaded along the +y side.
 	draw_colored_polygon(_pts(s, body_shape), body)
-	draw_colored_polygon(_pts(s, [Vector2(-11, -5.0), Vector2(-3, -5.6), Vector2(5, -5.2), Vector2(10, -3.4),
-			Vector2(12, -2.0), Vector2(0, -0.8), Vector2(-12, -1.4), Vector2(-14, -2.4)]), hi)
-	draw_colored_polygon(_pts(s, [Vector2(-14, 2.4), Vector2(-11, 5.0), Vector2(-3, 5.6), Vector2(5, 5.2),
-			Vector2(10, 3.4), Vector2(12, 2.0), Vector2(0, 1.2), Vector2(-12, 1.6)]), shade)
-	# Saddle-blanket-free back: a darker spine line.
-	draw_polyline(_pts(s, [Vector2(-13, 0), Vector2(0, 0), Vector2(11, 0)]), deep, maxf(0.9 * s, 0.8))
+	draw_colored_polygon(_pts(s, body_half + [Vector2(6.5, -1.0), Vector2(-13.5, -1.0)]), hi)
+	var lower: Array = body_shape.slice(body_half.size() - 1) + [body_shape[0], Vector2(-13.5, 1.2), Vector2(6.5, 1.2)]
+	draw_colored_polygon(_pts(s, lower), shade)
+	_horse_line(s, body_shape, line, lw)
 
-	# Neck + head, rotated about the base of the neck.
-	var pivot := Vector2(11, 0)
-	var neck := [Vector2(10, -3.2), Vector2(16, -2.6), Vector2(19, -2.2), Vector2(19, 2.2), Vector2(16, 2.6), Vector2(10, 3.2)]
-	var head := [Vector2(18, -2.6), Vector2(25, -2.3), Vector2(30, -1.5), Vector2(31, 0), Vector2(30, 1.5), Vector2(25, 2.3), Vector2(18, 2.6)]
-	var head_hi := [Vector2(18, -2.6), Vector2(25, -2.3), Vector2(30, -1.5), Vector2(31, 0), Vector2(19, 0)]
-	var head_lo := [Vector2(18, 2.6), Vector2(25, 2.3), Vector2(31, 0), Vector2(19, 0.4)]
-	var mane_pts := [Vector2(11, -1.3), Vector2(19, -1.0), Vector2(19, 1.0), Vector2(11, 1.3)]
-	var ears := [[Vector2(18.5, -2.2), Vector2(17.0, -4.4), Vector2(20.2, -3.0)], [Vector2(18.5, 2.2), Vector2(17.0, 4.4), Vector2(20.2, 3.0)]]
-	draw_colored_polygon(_pts(s, _spin_pts(neck, pivot, head_ang * 0.5)), body)
-	draw_colored_polygon(_pts(s, _spin_pts(head, pivot, head_ang)), body)
-	draw_colored_polygon(_pts(s, _spin_pts(head_hi, pivot, head_ang)), hi)
-	draw_colored_polygon(_pts(s, _spin_pts(head_lo, pivot, head_ang)), shade)
-	draw_colored_polygon(_pts(s, _spin_pts(mane_pts, pivot, head_ang * 0.5)), mane)
-	for e in ears:
-		draw_colored_polygon(_pts(s, _spin_pts(e, pivot, head_ang)), deep)
-	var nose := _spin_pts([Vector2(29.0, -1.0), Vector2(31.6, 0), Vector2(29.0, 1.0)], pivot, head_ang)
-	draw_colored_polygon(_pts(s, nose), Color("1a1410"))
+	if saddled:  # round western saddle just behind the withers: skirt, seat, cantle, horn
+		var leather := Color("9c3f24")
+		var leather_hi := Color("c15a32")
+		var leather_dk := Color("4a1f10")
+		var sc := Vector2(-1.2, 0)
+		for sy in [-1.0, 1.0]:  # fenders hanging down the sides
+			var fender := [Vector2(-2.6, 3.8 * sy), Vector2(0.2, 3.8 * sy), Vector2(0.0, 5.7 * sy), Vector2(-2.4, 5.7 * sy)]
+			draw_colored_polygon(_pts(s, fender), leather_dk)
+			_horse_line(s, fender, line, lw * 0.7)
+		var skirt := _ellipse(sc * s, 4.2 * s, 4.4 * s, 22)
+		draw_colored_polygon(skirt, leather_dk)
+		skirt.append(skirt[0])
+		draw_polyline(skirt, line, lw, true)
+		draw_colored_polygon(_ellipse(sc * s, 3.6 * s, 3.8 * s, 22), leather)
+		draw_colored_polygon(_ellipse((sc + Vector2(-0.5, -0.3)) * s, 2.3 * s, 2.5 * s, 18), leather_hi)
+		draw_arc(sc * s, 3.2 * s, PI * 0.62, PI * 1.38, 10, leather_dk, maxf(1.0 * s, 1.0))  # cantle
+		var horn := (sc + Vector2(3.3, 0)) * s
+		draw_circle(horn, 1.15 * s, line)
+		draw_circle(horn, 0.9 * s, leather_dk)
+		draw_circle(horn + Vector2(-0.2, -0.25) * s, 0.45 * s, leather)
+
+	# Neck (no outline across the shoulders, where it joins the body).
+	draw_colored_polygon(_pts(s, neck), body)
+	draw_colored_polygon(_pts(s, _neck_pts(neck_half + [Vector2(20.0, -0.8), Vector2(5.0, -1.0)], pivot, squash, head_ang)), hi)
+	var neck_lo: Array = []
+	for p: Vector2 in neck_half:
+		neck_lo.append(Vector2(p.x, -p.y))
+	draw_colored_polygon(_pts(s, _neck_pts(neck_lo + [Vector2(20.0, 1.0), Vector2(5.0, 1.2)], pivot, squash, head_ang)), shade)
+	draw_polyline(_pts(s, neck.slice(1, neck.size() - 1)), line, lw, true)
+
+	# Braided mane: a chain of knots from the withers to the poll, thinning towards the head.
+	var kx := 4.6
+	while kx < 19.4:
+		var hw := lerpf(1.3, 0.9, (kx - 4.6) / 14.8)
+		var knot := _neck_pts([Vector2(kx - 1.1, 0), Vector2(kx - 0.1, -hw), Vector2(kx + 1.1, 0), Vector2(kx - 0.1, hw)], pivot, squash, head_ang)
+		draw_colored_polygon(_pts(s, knot), mane)
+		var glint := _neck_pts([Vector2(kx - 0.6, -0.15), Vector2(kx - 0.1, -hw * 0.7), Vector2(kx + 0.5, -0.25)], pivot, squash, head_ang)
+		draw_colored_polygon(_pts(s, glint), mane.lightened(0.22))
+		kx += 1.6
+
+	# Head: lit / shaded halves, darker muzzle, optional white blaze, nostrils, eyes, ears, forelock.
+	draw_colored_polygon(_pts(s, head), body)
+	draw_colored_polygon(_pts(s, _neck_pts(head_half + [Vector2(29.0, -0.5), Vector2(19.0, -0.5)], pivot, squash, head_ang)), hi)
+	var head_lo: Array = []
+	for p: Vector2 in head_half:
+		head_lo.append(Vector2(p.x, -p.y))
+	draw_colored_polygon(_pts(s, _neck_pts(head_lo + [Vector2(29.0, 0.7), Vector2(19.0, 0.7)], pivot, squash, head_ang)), shade)
+	var muzzle := _neck_pts(_mirror_half([Vector2(28.6, -2.0), Vector2(30.4, -1.7), Vector2(31.3, -0.9), Vector2(31.6, 0)]), pivot, squash, head_ang)
+	draw_colored_polygon(_pts(s, muzzle), body.darkened(0.3))
+	if color_key == "blaze" or color_key == "black_blaze":  # white face stripe
+		var blaze := _mirror_half([Vector2(20.8, -0.8), Vector2(24.0, -1.0), Vector2(27.5, -0.8), Vector2(30.6, -0.9), Vector2(31.4, 0)])
+		draw_colored_polygon(_pts(s, _neck_pts(blaze, pivot, squash, head_ang)), Color("f0ece4"))
 	for sy in [-1.0, 1.0]:
-		var ep: Array = _spin_pts([Vector2(24.0, 2.0 * sy)], pivot, head_ang)
-		draw_circle((ep[0] as Vector2) * s, 0.7 * s, Color.BLACK)
+		var nos: Array = _neck_pts([Vector2(30.6, 0.85 * sy)], pivot, squash, head_ang)
+		draw_circle((nos[0] as Vector2) * s, 0.35 * s, Color("1a1410"))
+		var ep: Array = _neck_pts([Vector2(23.2, 1.95 * sy)], pivot, squash, head_ang)
+		draw_circle((ep[0] as Vector2) * s, 0.45 * s, Color.BLACK)
+	draw_polyline(_pts(s, head), line, lw, true)
+	for sy in [-1.0, 1.0]:
+		var ear := _neck_pts([Vector2(18.6, -1.6 * sy), Vector2(19.4, -4.0 * sy), Vector2(20.6, -1.9 * sy)], pivot, squash, head_ang)
+		draw_colored_polygon(_pts(s, ear), body)
+		var inner := _neck_pts([Vector2(19.0, -1.9 * sy), Vector2(19.4, -3.3 * sy), Vector2(20.1, -2.0 * sy)], pivot, squash, head_ang)
+		draw_colored_polygon(_pts(s, inner), deep)
+		_horse_line(s, ear, line, lw * 0.8)
+	var forelock := _neck_pts(_mirror_half([Vector2(18.8, -1.0), Vector2(21.6, -0.7), Vector2(22.4, 0)]), pivot, squash, head_ang)
+	draw_colored_polygon(_pts(s, forelock), mane)
 
 
-## `pts` rotated by `ang` about `pivot`.
-func _spin_pts(pts: Array, pivot: Vector2, ang: float) -> Array:
-	var out: Array = []
-	for p in pts:
-		out.append(pivot + ((p as Vector2) - pivot).rotated(ang))
+## Closes a half outline (on the -y side, listed back to front) with its mirror image on the +y side.
+func _mirror_half(half: Array) -> Array:
+	var out: Array = half.duplicate()
+	for i in range(half.size() - 1, -1, -1):
+		var p: Vector2 = half[i]
+		if absf(p.y) > 0.001:
+			out.append(Vector2(p.x, -p.y))
 	return out
+
+
+## Horse neck / head points: pulled towards `pivot` along x by `squash` (head lowering), then bent by
+## `ang`: not at all at the neck base (x = 5), growing to the full angle where the head starts (x = 18.5).
+func _neck_pts(pts: Array, pivot: Vector2, squash: float, ang: float) -> Array:
+	var out: Array = []
+	for p: Vector2 in pts:
+		var t := clampf((p.x - 5.0) / 13.5, 0.0, 1.0)
+		var q := Vector2(pivot.x + (p.x - pivot.x) * squash, p.y)
+		out.append(pivot + (q - pivot).rotated(ang * t))
+	return out
+
+
+## Closed outline round `pts` (design units, scaled by `s`).
+func _horse_line(s: float, pts: Array, col: Color, w: float) -> void:
+	var outline := _pts(s, pts)
+	if outline.size() > 0:
+		outline.append(outline[0])
+	draw_polyline(outline, col, w, true)
 
 
 func _draw_quadruped(s: float, body: Color, dark: Color, light: Color, wag: float) -> void:

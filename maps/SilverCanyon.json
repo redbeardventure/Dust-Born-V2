@@ -15,6 +15,8 @@
 				1331.3,
 				864.58
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
 			"stay": false,
@@ -34,6 +36,8 @@
 				1337.18,
 				784.65
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
 			"stay": false,
@@ -53,6 +57,8 @@
 				296.63,
 				1151.15
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "snake",
 			"speed": 3,
 			"stay": false,
@@ -72,6 +78,8 @@
 				98.24,
 				880.53
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "deer",
 			"speed": 6,
 			"stay": false,
@@ -80,7 +88,7 @@
 		{
 			"actions": 1,
 			"aggro": 3.0,
-			"color": "orange",
+			"color": "black",
 			"disposition": "friendly",
 			"dmg_max": 8,
 			"dmg_min": 3,
@@ -91,6 +99,8 @@
 				888.81,
 				779.41
 			],
+			"saddle": true,
+			"scale": 1.2,
 			"species": "horse",
 			"speed": 6,
 			"stay": true,
@@ -99,7 +109,7 @@
 		{
 			"actions": 1,
 			"aggro": 3.0,
-			"color": "orange",
+			"color": "brown_tan",
 			"disposition": "friendly",
 			"dmg_max": 8,
 			"dmg_min": 3,
@@ -107,9 +117,11 @@
 			"hp": 40,
 			"patrol": [],
 			"pos": [
-				890.01,
-				814.62
+				898.01,
+				812.12
 			],
+			"saddle": true,
+			"scale": 1.15,
 			"species": "horse",
 			"speed": 6,
 			"stay": true,
@@ -118,7 +130,7 @@
 		{
 			"actions": 1,
 			"aggro": 3.0,
-			"color": "orange",
+			"color": "blaze",
 			"disposition": "friendly",
 			"dmg_max": 8,
 			"dmg_min": 3,
@@ -129,6 +141,50 @@
 				888.73,
 				1028.28
 			],
+			"saddle": true,
+			"scale": 1.1,
+			"species": "horse",
+			"speed": 6,
+			"stay": true,
+			"xp": 10
+		},
+		{
+			"actions": 1,
+			"aggro": 3.0,
+			"color": "blaze",
+			"disposition": "friendly",
+			"dmg_max": 8,
+			"dmg_min": 3,
+			"facing": 99.0,
+			"hp": 40,
+			"patrol": [],
+			"pos": [
+				440.83,
+				1669.88
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "horse",
+			"speed": 6,
+			"stay": false,
+			"xp": 10
+		},
+		{
+			"actions": 1,
+			"aggro": 3.0,
+			"color": "tan",
+			"disposition": "friendly",
+			"dmg_max": 8,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 40,
+			"patrol": [],
+			"pos": [
+				894.46,
+				840.52
+			],
+			"saddle": true,
+			"scale": 1.2,
 			"species": "horse",
 			"speed": 6,
 			"stay": true,
@@ -3115,6 +3171,16 @@
 			"scale": 0.83500673450429,
 			"seed": 2469348390,
 			"type": "beer_tap"
+		},
+		{
+			"pos": [
+				637.23,
+				386.39
+			],
+			"rot": -1.57455138393191,
+			"scale": 1.07348684335461,
+			"seed": 4181499481,
+			"type": "book_shelf"
 		}
 	],
 	"roofs": [
