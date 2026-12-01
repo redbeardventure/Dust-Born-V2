@@ -29,6 +29,8 @@ const PICKUP_RANGE := 22.0  # px from the gun to the player's centre
 const WEAPON_BOX := 34.0  # px the gun picture is drawn in
 const RING_RADIUS := 22.0  # selection ring around the gun
 var _pickup_live := false  # play-test: pulses in size and can be picked up
+var level := 1  # MapData level this prop is on
+var off_level := false  # hidden from the player's level (set by MapRenderer): can't be targeted or picked up
 var _t := 0.0
 var _smoke_t := 0.0  # drives the drifting smoke animation
 
@@ -41,7 +43,7 @@ func make_pickup() -> void:
 func _tick_pickup(delta: float) -> void:
 	_t += delta
 	var p := get_tree().get_first_node_in_group("player") as Node2D
-	if p != null and p.has_method("pick_up_weapon") and p.global_position.distance_to(global_position) < PICKUP_RANGE * maxf(scale.x, 1.0):
+	if p != null and level == MapRenderer.active_level and p.has_method("pick_up_weapon") and p.global_position.distance_to(global_position) < PICKUP_RANGE * maxf(scale.x, 1.0):
 		_pickup_live = false
 		p.call("pick_up_weapon", loot)
 		queue_free()
@@ -96,7 +98,7 @@ func _radius() -> float:
 
 
 func hit_test(p: Vector2) -> bool:
-	return global_position.distance_to(p) < _radius() + 4.0
+	return not off_level and global_position.distance_to(p) < _radius() + 4.0
 
 
 func _ready() -> void:
@@ -245,6 +247,34 @@ func _draw() -> void:
 			_draw_round_table()
 		"chair":
 			_draw_chair()
+		"bed":
+			_draw_bed()
+		"fireplace_wall":
+			_draw_fireplace_wall(rng)
+		"desk_empty":
+			_draw_desk(false)
+		"desk_papers":
+			_draw_desk(true)
+		"barrel_fallen":
+			_draw_barrel_fallen()
+		"bench_wood":
+			_draw_bench_wood()
+		"water_trough":
+			_draw_water_trough()
+		"table_clear":
+			_draw_table_top(Vector2(80, 44))
+		"table_small":
+			_draw_table_top(Vector2(44, 44))
+		"bottle":
+			_draw_bottle()
+		"cup":
+			_draw_cup()
+		"plate":
+			_draw_plate()
+		"chair_red":
+			_draw_comfy_chair(Color("a3322c"), Color("6e1f1c"))
+		"chair_brown":
+			_draw_comfy_chair(Color("8a5a34"), Color("55341a"))
 		"well":
 			_draw_well(rng)
 		"torch":
@@ -275,8 +305,6 @@ func _draw() -> void:
 			_draw_pine(rng)
 		"snowdrift":
 			_draw_snowdrift(rng)
-		"snowman":
-			_draw_snowman()
 		"campfire":
 			_draw_campfire(rng)
 		"stump":
@@ -412,23 +440,114 @@ func _draw_crate() -> void:
 	draw_line(Vector2(11, -11), Vector2(-11, 11), Color("5e4023"), 2.0)
 
 
+## Plank-top furniture in the hand-painted tavern style: warm boards running along the long side,
+## grain streaks and knots, dark seams, a bevelled darker rim, light on the top edge and shade on
+## the bottom, and nailed cross battens near the ends of long tops. `r` is the top in local space.
+func _draw_wood_top(r: Rect2, battens: bool = true) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v ^ 0x5eed
+	var rim := Color("4a2a12")
+	var edge := Color("1e1006")
+	var base := Color("a2652f")
+	draw_rect(Rect2(r.position + _u(Vector2(5, 7)), r.size), MapData.shadow_color(0.32))
+	draw_rect(r, rim)
+	var top := r.grow(-3.0)
+	var along_x := top.size.x >= top.size.y  # boards run along the long side
+	var across := top.size.y if along_x else top.size.x
+	var length := top.size.x if along_x else top.size.y
+	var n := maxi(int(round(across / 9.0)), 2)
+	var pw := across / float(n)
+	for i in n:
+		var tone := base.lightened(rng.randf_range(-0.06, 0.1)).darkened(rng.randf_range(0.0, 0.12))
+		var pr := Rect2(top.position + Vector2(0, pw * i), Vector2(length, pw)) if along_x \
+				else Rect2(top.position + Vector2(pw * i, 0), Vector2(pw, length))
+		draw_rect(pr, tone)
+		# Grain: thin darker streaks along the board, broken into lengths.
+		for g in 3:
+			var off := rng.randf_range(0.2, 0.8) * pw
+			var s0 := rng.randf_range(0.0, 0.3) * length
+			var s1 := s0 + rng.randf_range(0.4, 0.7) * length
+			var gc := Color(tone.darkened(0.28), 0.7)
+			if along_x:
+				draw_line(Vector2(top.position.x + s0, pr.position.y + off), Vector2(top.position.x + minf(s1, length), pr.position.y + off + rng.randf_range(-0.8, 0.8)), gc, 0.8)
+			else:
+				draw_line(Vector2(pr.position.x + off, top.position.y + s0), Vector2(pr.position.x + off + rng.randf_range(-0.8, 0.8), top.position.y + minf(s1, length)), gc, 0.8)
+		# The odd knot.
+		if rng.randf() < 0.35:
+			var k := rng.randf_range(0.15, 0.85) * length
+			var kp := Vector2(top.position.x + k, pr.get_center().y) if along_x else Vector2(pr.get_center().x, top.position.y + k)
+			draw_circle(kp, 1.8, tone.darkened(0.4))
+			draw_arc(kp, 3.0, 0.0, TAU, 10, Color(tone.darkened(0.3), 0.6), 0.7)
+		# Light along the board's upper edge, a dark seam below it.
+		if along_x:
+			draw_line(pr.position + Vector2(0, 0.6), pr.position + Vector2(length, 0.6), Color(1.0, 0.8, 0.55, 0.22), 1.0)
+			if i > 0:
+				draw_line(pr.position, pr.position + Vector2(length, 0), Color("3a200c"), 1.2)
+		else:
+			draw_line(pr.position + Vector2(0.6, 0), pr.position + Vector2(0.6, length), Color(1.0, 0.8, 0.55, 0.22), 1.0)
+			if i > 0:
+				draw_line(pr.position, pr.position + Vector2(0, length), Color("3a200c"), 1.2)
+	# Cross battens with nail heads near both ends of a long top.
+	if battens and length >= 56.0:
+		for f in [0.14, 0.86]:
+			var bw := 4.0
+			var c: float = length * float(f)
+			var br := Rect2(Vector2(top.position.x + c - bw * 0.5, top.position.y), Vector2(bw, top.size.y)) if along_x \
+					else Rect2(Vector2(top.position.x, top.position.y + c - bw * 0.5), Vector2(top.size.x, bw))
+			draw_rect(br, Color("6e4220"))
+			draw_rect(br, Color("3a200c"), false, 0.8)
+			for i in n:
+				var np := Vector2(br.get_center().x, top.position.y + pw * (i + 0.5)) if along_x \
+						else Vector2(top.position.x + pw * (i + 0.5), br.get_center().y)
+				draw_circle(np, 0.9, Color("2a2622"))
+	# Bevelled rim: light on the top and left, shade on the bottom and right, then the outline.
+	draw_line(r.position + Vector2(1.5, 1.5), Vector2(r.end.x - 1.5, r.position.y + 1.5), Color(0.95, 0.7, 0.42, 0.45), 1.5)
+	draw_line(r.position + Vector2(1.5, 1.5), Vector2(r.position.x + 1.5, r.end.y - 1.5), Color(0.95, 0.7, 0.42, 0.3), 1.5)
+	draw_line(Vector2(r.position.x + 1.5, r.end.y - 1.5), r.end - Vector2(1.5, 1.5), Color(0, 0, 0, 0.35), 2.0)
+	draw_line(Vector2(r.end.x - 1.5, r.position.y + 1.5), r.end - Vector2(1.5, 1.5), Color(0, 0, 0, 0.3), 2.0)
+	draw_rect(top, Color(0, 0, 0, 0.25), false, 1.0)
+	draw_rect(r, edge, false, 2.0)
+
+
 func _draw_table() -> void:
-	draw_rect(Rect2(Vector2(-40, -22) + _u(Vector2(5, 7)), Vector2(80, 44)), MapData.shadow_color(0.3))
-	draw_rect(Rect2(-40, -22, 80, 44), Color("8a6034"))
-	for i in 5:
-		draw_line(Vector2(-40, -22 + i * 11.0), Vector2(40, -22 + i * 11.0), Color("5e4023"), 1.0)
-	draw_rect(Rect2(-40, -22, 80, 44), Color("2b1a0b"), false, 2.5)
+	_draw_wood_top(Rect2(-40, -22, 80, 44))
 	for x in [-26.0, -8.0, 10.0, 26.0]:
 		draw_circle(Vector2(x, -8.0), 5.0, Color("d9d2c0"))
 		draw_circle(Vector2(x + 2.0, 9.0), 4.0, Color("b8453a"))
 
 
 func _draw_round_table() -> void:
-	draw_circle(_u(Vector2(5, 7)), 36.0, MapData.shadow_color(0.3))
-	draw_circle(Vector2.ZERO, 36.0, Color("8a6034"))
-	for r in [30.0, 14.0]:  # planks seen as rings
-		draw_arc(Vector2.ZERO, r, 0.0, TAU, 32, Color("5e4023"), 1.0)
-	draw_arc(Vector2.ZERO, 36.0, 0.0, TAU, 40, Color("2b1a0b"), 2.5)
+	# Same tavern plank top as the square tables, cut to a circle: boards as chords of the disc.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v ^ 0x5eed
+	draw_circle(_u(Vector2(5, 7)), 36.0, MapData.shadow_color(0.32))
+	draw_circle(Vector2.ZERO, 36.0, Color("4a2a12"))  # rim
+	var rad := 33.0
+	var boards := 7
+	var bw := rad * 2.0 / float(boards)
+	for i in boards:
+		var y0 := -rad + bw * float(i)
+		var y1 := y0 + bw
+		var tone := Color("a2652f").lightened(rng.randf_range(-0.06, 0.1)).darkened(rng.randf_range(0.0, 0.12))
+		var strip := PackedVector2Array()
+		for k in 9:  # left arc edge, top to bottom
+			var y := lerpf(y0, y1, float(k) / 8.0)
+			strip.append(Vector2(-sqrt(maxf(rad * rad - y * y, 0.0)), y))
+		for k in range(8, -1, -1):  # right arc edge, bottom to top
+			var y := lerpf(y0, y1, float(k) / 8.0)
+			strip.append(Vector2(sqrt(maxf(rad * rad - y * y, 0.0)), y))
+		draw_colored_polygon(strip, tone)
+		var ym := (y0 + y1) * 0.5
+		var half := sqrt(maxf(rad * rad - ym * ym, 0.0))
+		for g in 2:  # grain
+			var gy := lerpf(y0, y1, rng.randf_range(0.25, 0.75))
+			draw_line(Vector2(-half * rng.randf_range(0.5, 0.9), gy), Vector2(half * rng.randf_range(0.3, 0.9), gy), Color(tone.darkened(0.28), 0.7), 0.8)
+		if i > 0:
+			var hw := sqrt(maxf(rad * rad - y0 * y0, 0.0))
+			draw_line(Vector2(-hw, y0), Vector2(hw, y0), Color("3a200c"), 1.2)  # seam
+	draw_arc(Vector2.ZERO, 34.5, PI * 1.0, PI * 1.5, 16, Color(0.95, 0.7, 0.42, 0.45), 1.5)  # rim light, top left
+	draw_arc(Vector2.ZERO, 34.5, 0.0, PI * 0.5, 16, Color(0, 0, 0, 0.35), 2.0)  # rim shade, bottom right
+	draw_arc(Vector2.ZERO, 36.0, 0.0, TAU, 40, Color("1e1006"), 2.0)
 	# A poker hand (two fanned cards) in front of each of four seats, facing the middle.
 	for i in 4:
 		var a := TAU * float(i) / 4.0 + 0.4
@@ -470,6 +589,202 @@ func _draw_chair() -> void:
 	draw_rect(Rect2(-11, -11, 22, 5), Color("2b1a0b"), false, 1.5)
 	draw_circle(Vector2(-9, -8.5), 1.8, Color("2b1a0b"))
 	draw_circle(Vector2(9, -8.5), 1.8, Color("2b1a0b"))
+
+
+## Tavern fireplace against a wall (back toward -Y): a chimney breast of fitted stones, an open
+## firebox with burning logs and glowing coals, and a half-round flagstone hearth in front of it.
+func _draw_fireplace_wall(rng: RandomNumberGenerator) -> void:
+	var t := Time.get_ticks_msec() / 1000.0 + float(seed_v) * 1.7
+	var pulse := 1.0 + 0.08 * sin(t * 9.0) + 0.05 * sin(t * 17.0)
+	var mortar := Color("2a2622")
+	var edge := Color("141210")
+	# Firelight spilling onto the floor in front.
+	draw_circle(Vector2(0, 6), 46.0 * pulse, Color(1.0, 0.5, 0.15, 0.06))
+	# Hearth apron: half-round flagstones in front of the firebox.
+	var apron := PackedVector2Array()
+	for i in 17:
+		var a := PI * float(i) / 16.0
+		apron.append(Vector2(cos(a) * 36.0, -4.0 + sin(a) * 26.0))
+	draw_colored_polygon(apron, mortar)
+	for i in 6:
+		var a0 := PI * float(i) / 6.0
+		var a1 := PI * float(i + 1) / 6.0
+		var stone := PackedVector2Array()
+		for k in 4:
+			var a := lerpf(a0, a1, float(k) / 3.0)
+			stone.append(Vector2(cos(a) * 34.0, -4.0 + sin(a) * 24.0))
+		for k in range(3, -1, -1):
+			var a := lerpf(a0, a1, float(k) / 3.0)
+			stone.append(Vector2(cos(a) * 14.0, -4.0 + sin(a) * 9.0))
+		var shade := Color("6e6a62").darkened(rng.randf() * 0.25)
+		draw_colored_polygon(_shrink(stone, 1.2), shade)
+	draw_polyline(apron, edge, 1.5)
+	# Chimney breast: a stone block against the wall.
+	var body := Rect2(-42, -37, 84, 34)
+	draw_rect(Rect2(body.position + _u(Vector2(5, 7)), body.size), MapData.shadow_color(0.35))
+	draw_rect(body, mortar)
+	# Courses of stones, offset row to row.
+	var rows := 3
+	for r in rows:
+		var y0 := body.position.y + 1.5 + float(r) * (body.size.y - 3.0) / float(rows)
+		var hgt := (body.size.y - 3.0) / float(rows) - 1.5
+		var x := body.position.x + 1.5 - (7.0 if r % 2 == 1 else 0.0)
+		while x < body.end.x - 1.5:
+			var wdt := rng.randf_range(11.0, 18.0)
+			var x0 := maxf(x, body.position.x + 1.5)
+			var x1 := minf(x + wdt, body.end.x - 1.5)
+			if x1 - x0 > 2.0:
+				draw_rect(Rect2(x0, y0, x1 - x0, hgt), Color("7c776e").darkened(rng.randf() * 0.3))
+			x += wdt + 1.5
+	draw_rect(body, edge, false, 2.0)
+	# Firebox: a dark recess in the front of the breast, open toward +Y.
+	var box := Rect2(-24, -24, 48, 22)
+	draw_rect(box, Color("17110c"))
+	draw_rect(Rect2(box.position.x, box.position.y, box.size.x, 4), Color("0c0906"))  # soot at the back
+	draw_rect(box, edge, false, 1.5)
+	# Mantel lintel across the top of the opening.
+	draw_rect(Rect2(-28, -27, 56, 4), Color("5a3b1e"))
+	# Andiron logs, coals and flames.
+	draw_set_transform(Vector2(0, -11), 0.18, Vector2.ONE)
+	draw_rect(Rect2(-15, -2.5, 30, 5), Color("4a2e16"))
+	draw_set_transform(Vector2(0, -9), -0.22, Vector2.ONE)
+	draw_rect(Rect2(-14, -2.5, 28, 5), Color("3e2612"))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for i in 7:
+		var cp := Vector2(rng.randf_range(-16.0, 16.0), rng.randf_range(-16.0, -5.0))
+		draw_circle(cp, rng.randf_range(1.5, 3.0), Color(1.0, 0.4 + 0.2 * sin(t * 6.0 + float(i)), 0.1, 0.9))
+	_draw_flames(Vector2(0, -11), 9.0, 6, t, float(seed_v))
+
+
+## Polygon pulled toward its centre by `by` px (a mortar gap between neighbouring stones).
+func _shrink(pts: PackedVector2Array, by: float) -> PackedVector2Array:
+	var c := Vector2.ZERO
+	for p in pts:
+		c += p
+	c /= float(pts.size())
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(p + (c - p).normalized() * by)
+	return out
+
+
+## Bed, head (pillow) toward -Y.
+func _draw_bed() -> void:
+	var edge := Color("2b1a0b")
+	draw_rect(Rect2(Vector2(-23, -43) + _u(Vector2(5, 7)), Vector2(46, 86)), MapData.shadow_color(0.3))
+	draw_rect(Rect2(-23, -43, 46, 86), Color("6a4526"))  # frame
+	draw_rect(Rect2(-23, -43, 46, 86), edge, false, 2.0)
+	draw_rect(Rect2(-19, -34, 38, 74), Color("e8e0cc"))  # mattress
+	draw_rect(Rect2(-19, -4, 38, 44), Color("7a8fb0"))  # blanket
+	draw_rect(Rect2(-19, -4, 38, 8), Color("9aaccb"))  # folded edge
+	draw_rect(Rect2(-19, -4, 38, 44), edge, false, 1.2)
+	draw_rect(Rect2(-14, -31, 28, 18), Color("f4efe2"))  # pillow
+	draw_rect(Rect2(-14, -31, 28, 18), Color("8a8472"), false, 1.2)
+	draw_rect(Rect2(-23, -43, 46, 6), Color("4d321a"))  # headboard
+
+
+func _draw_desk(papers: bool) -> void:
+	_draw_wood_top(Rect2(-36, -18, 72, 36), false)
+	# Inset writing panel with a gold-trimmed border, as on the desks in the tavern plans.
+	draw_rect(Rect2(-28, -12, 56, 20), Color(0.18, 0.1, 0.04, 0.35))
+	draw_rect(Rect2(-28, -12, 56, 20), Color(0.85, 0.65, 0.3, 0.45), false, 1.0)
+	for x in [-12.0, 12.0]:  # drawer fronts along the +Y side
+		draw_rect(Rect2(x - 9.0, 10.0, 18, 5), Color("5a3418"))
+		draw_rect(Rect2(x - 9.0, 10.0, 18, 5), Color("2a1608"), false, 0.8)
+		draw_circle(Vector2(x, 12.5), 1.2, Color("d8b04a"))
+	if papers:
+		for i in 4:
+			draw_set_transform(Vector2(-18.0 + float(i) * 9.0, -2.0 + float(i % 2) * 5.0 - 4.0), -0.35 + float(i) * 0.25, Vector2.ONE)
+			var sheet := Rect2(-7, -9, 14, 18)
+			draw_rect(Rect2(sheet.position + Vector2(0.8, 1.2), sheet.size), Color(0, 0, 0, 0.25))
+			draw_rect(sheet, Color("f2ecdc"))
+			draw_rect(sheet, Color("8a8472"), false, 0.8)
+			for l in 3:
+				draw_line(Vector2(-4, -5.0 + float(l) * 4.0), Vector2(4, -5.0 + float(l) * 4.0), Color("5a5a66"), 0.8)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_circle(Vector2(26, -8), 3.2, Color("1c1c24"))  # ink pot
+		draw_arc(Vector2(26, -8), 3.2, 0.0, TAU, 10, Color("6a6a74"), 0.8)
+		draw_line(Vector2(22, -2), Vector2(32, 4), Color("e8e0cc"), 1.6)  # quill
+
+
+## A barrel lying on its side (along X): staves, hoops and an open end with spilled liquid.
+func _draw_barrel_fallen() -> void:
+	var edge := Color("2b1a0b")
+	draw_rect(Rect2(Vector2(-17, -12) + _u(Vector2(3, 4)), Vector2(34, 24)), MapData.shadow_color(0.3))
+	draw_rect(Rect2(-17, -12, 34, 24), Color("6a4526"))
+	for y in [-6.0, 0.0, 6.0]:
+		draw_line(Vector2(-17, y), Vector2(17, y), Color("4d321a"), 1.0)
+	for x in [-9.0, 9.0]:  # iron hoops
+		draw_line(Vector2(x, -12), Vector2(x, 12), Color("3a3a40"), 2.5)
+	draw_rect(Rect2(-17, -12, 34, 24), edge, false, 1.8)
+	draw_circle(Vector2(-20, 4), 8.0, Color(0.25, 0.15, 0.08, 0.55))  # spill
+	draw_circle(Vector2(18, 0), 2.0, Color("3a2412"))  # open end
+
+
+func _draw_bench_wood() -> void:
+	var edge := Color("2b1a0b")
+	draw_rect(Rect2(Vector2(-32, -10) + _u(Vector2(4, 5)), Vector2(64, 20)), MapData.shadow_color(0.3))
+	for i in 3:  # three planks along the length
+		var y := -10.0 + float(i) * 6.67
+		draw_rect(Rect2(-32, y, 64, 6.67), Color("8a6034") if i % 2 == 0 else Color("7d5731"))
+	draw_rect(Rect2(-32, -10, 64, 20), edge, false, 2.0)
+	for x in [-26.0, 26.0]:  # legs seen as dark ends
+		draw_rect(Rect2(x - 2.0, -10, 4, 20), Color("4d321a"))
+
+
+func _draw_water_trough() -> void:
+	var edge := Color("2b1a0b")
+	draw_rect(Rect2(Vector2(-38, -14) + _u(Vector2(5, 6)), Vector2(76, 28)), MapData.shadow_color(0.3))
+	draw_rect(Rect2(-38, -14, 76, 28), Color("6a4526"))
+	draw_rect(Rect2(-38, -14, 76, 28), edge, false, 2.5)
+	draw_rect(Rect2(-33, -9, 66, 18), Color("3f7f9c"))  # water
+	draw_rect(Rect2(-33, -9, 66, 6), Color("2c6482"))  # inner shadow
+	draw_line(Vector2(-24, 2), Vector2(-12, 2), Color(1, 1, 1, 0.45), 1.2)
+	draw_line(Vector2(6, -2), Vector2(20, -2), Color(1, 1, 1, 0.45), 1.2)
+	draw_rect(Rect2(-33, -9, 66, 18), edge, false, 1.2)
+
+
+## A bare table top (no tableware) of the given size.
+func _draw_table_top(size: Vector2) -> void:
+	_draw_wood_top(Rect2(-size * 0.5, size))
+
+
+func _draw_bottle() -> void:
+	draw_circle(_u(Vector2(1.5, 2)), 5.0, MapData.shadow_color(0.3))
+	draw_circle(Vector2.ZERO, 5.0, Color("2f6b3c"))
+	draw_circle(Vector2.ZERO, 5.0, Color("12301a"), false, 1.0)
+	draw_circle(Vector2.ZERO, 2.4, Color("0f2416"))  # the neck seen from above
+	draw_circle(Vector2.ZERO, 1.4, Color("8fd0a0"))
+	draw_circle(Vector2(-1.8, -1.8), 1.0, Color(1, 1, 1, 0.5))
+
+
+func _draw_cup() -> void:
+	draw_circle(_u(Vector2(1.5, 2)), 5.0, MapData.shadow_color(0.3))
+	draw_circle(Vector2.ZERO, 5.0, Color("d9d2c0"))
+	draw_circle(Vector2.ZERO, 5.0, Color("5a5446"), false, 1.0)
+	draw_circle(Vector2.ZERO, 3.4, Color("4a2a14"))  # drink
+	draw_arc(Vector2(6.5, 0), 2.4, -PI * 0.5, PI * 0.5, 8, Color("d9d2c0"), 1.6)  # handle
+
+
+func _draw_plate() -> void:
+	draw_circle(_u(Vector2(2, 2.5)), 8.0, MapData.shadow_color(0.3))
+	draw_circle(Vector2.ZERO, 8.0, Color("eee8d8"))
+	draw_circle(Vector2.ZERO, 8.0, Color("6a6454"), false, 1.0)
+	draw_circle(Vector2.ZERO, 5.2, Color("d8d0bc"), false, 1.0)
+
+
+## Padded armchair, backrest toward -Y: back cushion, two arms and a seat cushion.
+func _draw_comfy_chair(col: Color, dark: Color) -> void:
+	var edge := Color("1c120a")
+	draw_rect(Rect2(Vector2(-16, -16) + _u(Vector2(4, 5)), Vector2(32, 32)), MapData.shadow_color(0.3))
+	draw_rect(Rect2(-16, -16, 32, 32), dark)  # frame
+	draw_rect(Rect2(-16, -16, 32, 9), col)  # back
+	draw_rect(Rect2(-16, -9, 7, 25), col)  # left arm
+	draw_rect(Rect2(9, -9, 7, 25), col)  # right arm
+	draw_rect(Rect2(-9, -7, 18, 22), col.lightened(0.12))  # seat cushion
+	draw_rect(Rect2(-9, -7, 18, 22), dark, false, 1.2)
+	draw_circle(Vector2(0, 4), 1.2, dark)  # button
+	draw_rect(Rect2(-16, -16, 32, 32), edge, false, 2.0)
 
 
 func _draw_well(rng: RandomNumberGenerator) -> void:
@@ -776,21 +1091,6 @@ func _draw_snowdrift(rng: RandomNumberGenerator) -> void:
 	_outline(base, Color(0.55, 0.65, 0.8, 0.7), 1.5)
 
 
-func _draw_snowman() -> void:
-	draw_circle(_u(Vector2(5, 6)), 17.0, Color(0.3, 0.4, 0.6, 0.35))
-	draw_circle(Vector2.ZERO, 17.0, Color("e8eff8"))
-	draw_circle(_u(Vector2(-4, -5)), 10.0, Color("ffffff"))
-	draw_arc(Vector2.ZERO, 17.0, 0.0, TAU, 24, Color(0.4, 0.5, 0.65, 0.8), 1.5)
-	for y in [-4.0, 3.0, 10.0]:
-		draw_circle(Vector2(0, y), 1.6, Color("22252b"))
-	# head with hat and carrot
-	draw_circle(Vector2(0, -2), 10.0, Color("f4f8ff"))
-	draw_circle(Vector2(0, -2), 10.0, Color(0.4, 0.5, 0.65, 0.0))
-	draw_circle(Vector2(0, -2), 7.0, Color("22252b"))
-	draw_circle(Vector2(0, -2), 4.5, Color("3a3d46"))
-	draw_circle(Vector2(0, -2), 1.5, Color("e8731f"))
-
-
 func _draw_campfire(rng: RandomNumberGenerator) -> void:
 	draw_circle(Vector2.ZERO, 40.0, Color(1.0, 0.5, 0.15, 0.07))
 	draw_circle(Vector2.ZERO, 28.0, Color(1.0, 0.55, 0.2, 0.12))
@@ -828,7 +1128,7 @@ func _draw_campfire(rng: RandomNumberGenerator) -> void:
 func _process(delta: float) -> void:
 	if _pickup_live:
 		_tick_pickup(delta)
-	if kind == "campfire" or kind == "fireplace" or ANIMATED_FIRES.has(kind):
+	if kind == "campfire" or kind == "fireplace" or kind == "fireplace_wall" or ANIMATED_FIRES.has(kind):
 		queue_redraw()
 	if kind == "smoke" or kind == "wisp_smoke":
 		_smoke_t += delta

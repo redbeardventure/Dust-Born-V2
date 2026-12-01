@@ -9,12 +9,18 @@ const SWING := 1.6  # radians a door leaf swings when opened (~92 degrees)
 
 var kind := "door"
 var batwing := false  # door style: two half-width leaves, hinged at either side of the doorway
+var flip := false  # door: hinged at the right-hand end instead of the left (mirrors the leaf)
+## The roof over this door / window is off (set each frame by MapRenderer): the opening is plain
+## to see, so its flag isn't needed.
+var roof_open := false
 var width := 48.0
 var thick := 12.0
 var physics := false  # build collision (play-test only)
+var level := 1  # MapData level this opening is on; only the player's level blocks and can be clicked
+var _door_body: StaticBody2D
 
 var is_open := false
-var broken := false   # window whose glass has been shot out (no longer blocks movement or shots)
+var broken := false   # window whose glass has been shot out (shots and sight pass; walking is still blocked)
 const SHARD_LIFE := 0.8
 var _shards: Array = []  # flying glass: {p, v, r, s} in local space
 var _shard_time := 0.0
@@ -50,6 +56,7 @@ func _ready() -> void:
 	if physics:
 		add_to_group("openings")  # clickable in play-test (player walks up to it)
 		var body := StaticBody2D.new()
+		_door_body = body
 		_shape = CollisionShape2D.new()
 		var rs := RectangleShape2D.new()
 		rs.size = Vector2(width, t)
@@ -59,13 +66,14 @@ func _ready() -> void:
 		if kind == "door":
 			# The open leaf stands across the doorway's side, so it blocks walking (layer 1, like walls).
 			var leaf_len := _leaf_len()
+			var hs := _hinge_sign()
 			_leaf_body = StaticBody2D.new()
-			_leaf_body.position = Vector2(-width * 0.5 + 1.0, 0)  # hinge
+			_leaf_body.position = Vector2(hs * (-width * 0.5 + 1.0), 0)  # hinge
 			_leaf_shape = CollisionShape2D.new()
 			var ls := RectangleShape2D.new()
 			ls.size = Vector2(leaf_len, t * 0.76)
 			_leaf_shape.shape = ls
-			_leaf_shape.position = Vector2(leaf_len * 0.5, 0)
+			_leaf_shape.position = Vector2(hs * leaf_len * 0.5, 0)
 			_leaf_shape.disabled = true
 			_leaf_body.add_child(_leaf_shape)
 			add_child(_leaf_body)
@@ -81,6 +89,7 @@ func _ready() -> void:
 				_leaf_body2.add_child(_leaf_shape2)
 				add_child(_leaf_body2)
 		_badge = Node2D.new()
+		_badge.z_as_relative = false  # always just above the roofs, whatever level the opening is on
 		_badge.z_index = BADGE_Z
 		_badge.visible = false
 		_badge.draw.connect(_draw_badge)
@@ -92,9 +101,26 @@ func _t() -> float:
 	return maxf(thick, 10.0)
 
 
+## +1 = hinge at the left end (local -x), -1 = flipped to the right end. Batwings have both.
+func _hinge_sign() -> float:
+	return -1.0 if flip and not batwing else 1.0
+
+
 ## Length of one door leaf: the whole doorway for a normal door, a bit under half for a batwing pair.
 func _leaf_len() -> float:
 	return width * 0.5 - 1.5 if batwing else width - 2.0
+
+
+## Only openings on the player's level are solid. Called by the map renderer when the level changes.
+func set_level_active(on: bool) -> void:
+	var layer := 1 if on else 0
+	for b in [_door_body, _leaf_body, _leaf_body2]:
+		if b != null:
+			(b as StaticBody2D).collision_layer = layer
+	if broken and _door_body != null:
+		_door_body.collision_layer = Projectile.LOW_MASK if on else 0  # shot-out window: blocks walking only
+	if _badge != null and not on:
+		_badge.visible = false
 
 
 ## Called by the map renderer once it knows which side of the wall is outside the roof:
@@ -109,9 +135,20 @@ func set_outside(side: float) -> void:
 	_badge.queue_redraw()
 
 
+## True once a roof has given this opening its badge side.
+func has_badge_side() -> bool:
+	return _badge_side != 0.0
+
+
 ## Shows the badge only while the player is within BADGE_SHOW_DIST of this door/window.
-func update_badge(player_pos: Vector2) -> void:
+func update_badge(player_pos: Vector2, player_level: int = -1) -> void:
 	if _badge == null or _badge_side == 0.0:
+		return
+	if player_level < 0:
+		player_level = MapRenderer.active_level
+	# Only doors / windows on the player's own floor get a flag (and only while they can be seen).
+	if level != player_level or level != MapRenderer.active_level or not is_visible_in_tree() or roof_open:
+		_badge.visible = false
 		return
 	var near := global_position.distance_to(player_pos) <= BADGE_SHOW_DIST and not (kind == "door" and is_open)
 	if near != _badge.visible:
@@ -119,11 +156,14 @@ func update_badge(player_pos: Vector2) -> void:
 
 
 func _badge_hit(p: Vector2) -> bool:
-	return _badge_side != 0.0 and _badge.visible and to_local(p).distance_to(_badge.position) < BADGE_RADIUS + 5.0
+	return _badge_side != 0.0 and _badge.visible and level == MapRenderer.active_level \
+			and to_local(p).distance_to(_badge.position) < BADGE_RADIUS + 5.0
 
 
 ## True when a click at `p` (world space) lands on this door/window or its badge (with a little slack).
 func hit_test(p: Vector2) -> bool:
+	if level != MapRenderer.active_level or not visible:
+		return false  # on another level, or hidden from this one
 	if _badge_hit(p):
 		return true
 	var l := to_local(p)
@@ -212,9 +252,12 @@ func shoot_out(hit_dir: Vector2 = Vector2.ZERO) -> void:
 		var vel := Vector2(randf_range(-40.0, 40.0), randf_range(-40.0, 40.0)) + local_dir * randf_range(40.0, 120.0)
 		_shards.append({"p": pos, "v": vel, "r": randf() * TAU, "s": randf_range(1.5, 3.5)})
 	_shard_time = SHARD_LIFE
-	# Nothing left to block walking through the frame.
-	if _shape != null:
-		_shape.set_deferred("disabled", true)
+	# The glass is gone: shots and sight now pass through, but the frame still blocks walking. The
+	# body moves to the low layer (like crates and fences), which stops movement but not projectiles.
+	if _door_body != null:
+		_door_body.set_deferred("collision_layer", Projectile.LOW_MASK if level == MapRenderer.active_level else 0)
+		_door_body.set_meta("see_through", true)  # NPCs see straight through the empty frame
+		_door_body.set_meta("fence", true)  # the held gun reaches over the sill instead of pulling back
 	if _badge != null:
 		_badge.queue_redraw()
 	var p := get_tree().get_first_node_in_group("player")
@@ -230,7 +273,7 @@ func _set_solid(solid: bool) -> void:
 		_shape.set_deferred("disabled", not solid)
 	if _leaf_body != null:
 		# The open leaf blocks at its final resting angle, so path-finding sees it straight away.
-		_leaf_body.rotation = clampf(_target, -SWING, SWING)
+		_leaf_body.rotation = clampf(_target, -SWING, SWING) * _hinge_sign()  # mirrored hinge swings the same way
 		_leaf_shape.set_deferred("disabled", solid)
 	if _leaf_body2 != null:
 		_leaf_body2.rotation = -clampf(_target, -SWING, SWING)  # mirrored: swings the same way as the left leaf
@@ -297,8 +340,9 @@ func _draw_door() -> void:
 			draw_rect(bl, edge, false, 1.5)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
-		# Door leaf, hinged at the left end.
-		draw_set_transform(Vector2(-w * 0.5 + 1.0, 0), _angle, Vector2.ONE)
+		# Door leaf, hinged at the left end (or mirrored to the right end when flipped).
+		var hs := _hinge_sign()
+		draw_set_transform(Vector2(hs * (-w * 0.5 + 1.0), 0), _angle * hs, Vector2(hs, 1.0))
 		var leaf := Rect2(0, -t * 0.38, w - 2.0, t * 0.76)
 		draw_rect(Rect2(leaf.position + Vector2(1.5, 2.5), leaf.size), MapData.shadow_color(0.3))
 		draw_rect(leaf, wood)

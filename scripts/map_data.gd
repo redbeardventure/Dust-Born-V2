@@ -89,6 +89,7 @@ static var TERRAIN: Dictionary = {
 	"grass": {"label": "Grass", "a": Color("5a7026"), "b": Color("8b9d3b"), "freq": 0.018, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.0},
 	"grass_dark": {"label": "Grass (dark patch)", "a": Color("465a1d"), "b": Color("66792b"), "freq": 0.025, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.0},
 	"dirt": {"label": "Dirt path", "a": Color("6a5638"), "b": Color("8f7a52"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.08},
+	"plain_brown": {"label": "Plain Brown", "a": Color("7b5a3a"), "b": Color("7b5a3a"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.0},
 	"stone": {"label": "Stone floor", "a": Color("6e6b64"), "b": Color("8f8b82"), "freq": 0.05, "outline": Color(0.15, 0.13, 0.12, 0.8), "blocks_scatter": true, "planks": false, "speckle": 0.06},
 	"wood": {"label": "Wood floor", "a": Color("55371f"), "b": Color("7b5230"), "freq": 0.04, "outline": Color(0.1, 0.07, 0.04, 0.6), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": false, "speckle": 0.0},
 	"wood_planks_dark": {"label": "Wood: dark boards", "a": Color("2b1d12"), "b": Color("43301d"), "freq": 0.04, "outline": Color(0.05, 0.03, 0.02, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "speckle": 0.02},
@@ -204,7 +205,7 @@ static var THEMES: Dictionary = {
 		"background": "snow",
 		"ambient": Color(0.72, 0.8, 0.95),
 		"terrain": ["snow", "snow_deep", "ice", "frozen_dirt", "icy_water", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "stone", "shadow"],
-		"props": ["weapon", "pine", "snowdrift", "snowman", "campfire", "stump", "rock", "crate", "barrel", "table", "round_table", "torch"],
+		"props": ["weapon", "pine", "snowdrift", "campfire", "stump", "rock", "crate", "barrel", "table", "round_table", "torch"],
 		"scatter": ["pine", "rock", "snowdrift"],
 	},
 	"town": {
@@ -258,6 +259,7 @@ const THEME_ORDER := ["fantasy", "train", "desert", "snow", "town", "swamp", "co
 ## style -> [label, default width]
 const WALL_STYLES := {
 	"wall": ["Stone wall", 12.0],
+	"basic": ["Basic (thin brown)", 4.0],
 	"hull": ["Train hull", 16.0],
 	"rail": ["Rail track", 70.0],
 	"wagon": ["Wagon side boards", 6.0],
@@ -270,7 +272,7 @@ const WALL_STYLES := {
 	"fence_panel": ["Fence: stone panels", 6.0],
 	"fence_rubble": ["Fence: low stone", 14.0],
 }
-const WALL_STYLE_ORDER := ["wall", "hull", "rail", "wagon", "fence", "fence_cap", "fence_iron",
+const WALL_STYLE_ORDER := ["wall", "basic", "hull", "rail", "wagon", "fence", "fence_cap", "fence_iron",
 		"fence_cube", "fence_ball", "fence_panel", "fence_rubble"]
 
 
@@ -299,6 +301,20 @@ static var PROPS: Dictionary = {
 	"round_table": {"defence": 0.40, "low": true, "see_through": true, "label": "Round table", "radius": 36.0, "solid": 30.0},
 	# Wooden chair, backrest toward -Y (rotate it to face a table).
 	"chair": {"defence": 0.20, "low": true, "see_through": true, "label": "Chair", "radius": 14.0, "solid": 0.0, "rect": Vector2(22, 22)},
+	# Indoor furniture and tableware. Rotate to face the room; bottle / cup / plate are decoration for tables and desks.
+	"bed": {"defence": 0.20, "low": true, "see_through": true, "label": "Bed", "radius": 48.0, "solid": 0.0, "rect": Vector2(44, 84)},
+	"desk_empty": {"defence": 0.40, "low": true, "see_through": true, "label": "Desk (empty)", "radius": 38.0, "solid": 0.0, "rect": Vector2(72, 36)},
+	"desk_papers": {"defence": 0.40, "low": true, "see_through": true, "label": "Desk (papers)", "radius": 38.0, "solid": 0.0, "rect": Vector2(72, 36)},
+	"barrel_fallen": {"defence": 0.30, "low": true, "label": "Barrel (knocked over)", "radius": 22.0, "solid": 0.0, "rect": Vector2(34, 26)},
+	"bench_wood": {"defence": 0.25, "low": true, "see_through": true, "label": "Bench (wood)", "radius": 34.0, "solid": 0.0, "rect": Vector2(64, 20)},
+	"water_trough": {"defence": 0.40, "low": true, "label": "Water trough", "radius": 40.0, "solid": 0.0, "rect": Vector2(76, 28)},
+	"table_clear": {"defence": 0.40, "low": true, "see_through": true, "label": "Table (clear)", "radius": 40.0, "solid": 30.0},
+	"table_small": {"defence": 0.30, "low": true, "see_through": true, "label": "Table (small)", "radius": 26.0, "solid": 20.0},
+	"bottle": {"label": "Bottle", "radius": 7.0, "solid": 0.0},
+	"cup": {"label": "Cup", "radius": 6.0, "solid": 0.0},
+	"plate": {"label": "Plate", "radius": 9.0, "solid": 0.0},
+	"chair_red": {"defence": 0.20, "low": true, "see_through": true, "label": "Comfy chair (red)", "radius": 18.0, "solid": 0.0, "rect": Vector2(32, 32)},
+	"chair_brown": {"defence": 0.20, "low": true, "see_through": true, "label": "Comfy chair (brown)", "radius": 18.0, "solid": 0.0, "rect": Vector2(32, 32)},
 	"well": {"defence": 0.70, "label": "Well", "radius": 36.0, "solid": 34.0},
 	# light = {r: radius, c: color, e: energy}; props with it emit a flickering light
 	"torch": {"label": "Torch (light)", "radius": 10.0, "solid": 0.0, "light": {"r": 240.0, "c": Color(1.0, 0.62, 0.3), "e": 1.1}},
@@ -314,11 +330,14 @@ static var PROPS: Dictionary = {
 	# snow
 	"pine": {"defence": 0.30, "label": "Pine tree", "radius": 52.0, "solid": 8.0, "fade": true},
 	"snowdrift": {"defence": 0.30, "low": true, "label": "Snowdrift", "radius": 34.0, "solid": 0.0},
-	"snowman": {"defence": 0.20, "label": "Snowman", "radius": 20.0, "solid": 14.0},
 	"campfire": {"label": "Campfire (light)", "radius": 24.0, "solid": 0.0, "light": {"r": 300.0, "c": Color(1.0, 0.55, 0.2), "e": 1.2}},
 	"stump": {"defence": 0.30, "low": true, "label": "Tree stump", "radius": 18.0, "solid": 14.0, "no_shadow": true},
 	# Square stone hearth with a burning fire, as in the tavern floor plans. Low, so it gives some cover.
 	"fireplace": {"defence": 0.40, "low": true, "label": "Fireplace (light)", "radius": 40.0, "solid": 0.0, "rect": Vector2(60, 60), "light": {"r": 340.0, "c": Color(1.0, 0.58, 0.24), "e": 1.3}},
+	# Tavern fireplace set into a wall: stone chimney breast with the back (-Y) against the wall, an
+	# open firebox with burning logs facing +Y, and a half-round flagstone hearth in front.
+	# Rotate it so the back sits on the wall. The chimney block is solid; the hearth can be walked on.
+	"fireplace_wall": {"defence": 0.70, "label": "Fireplace: wall hearth (light)", "radius": 46.0, "solid": 0.0, "rect": Vector2(84, 34), "rect_offset": Vector2(0, -20), "light": {"r": 380.0, "c": Color(1.0, 0.58, 0.24), "e": 1.4}},
 	# town
 	"stall": {"defence": 0.30, "label": "Market stall", "radius": 52.0, "solid": 0.0, "rect": Vector2(96, 64)},
 	"fountain": {"defence": 0.70, "label": "Fountain", "radius": 52.0, "solid": 46.0},
@@ -453,6 +472,66 @@ const OPENING_KINDS := {
 }
 
 
+# ---------------------------------------------------------------- levels
+# Every object may carry an int "level" (missing = ground floor). 0 = basement, 1 = ground, 2 = second floor.
+
+const LEVEL_BASEMENT := 0
+const LEVEL_GROUND := 1
+const LEVEL_UPPER := 2
+const LEVEL_NAMES := ["Basement", "Ground floor", "Second floor"]
+const LEVEL_SHORT := ["B", "1", "2"]
+## The basement is filled with this terrain instead of the scene theme's background.
+const BASEMENT_BACKGROUND := "dirt"
+
+
+static func level_of(o: Dictionary) -> int:
+	return clampi(int(o.get("level", LEVEL_GROUND)), LEVEL_BASEMENT, LEVEL_UPPER)
+
+
+## Average of the points (used to decide whether a wall / floor sits inside a building).
+static func centroid(pts: PackedVector2Array) -> Vector2:
+	if pts.is_empty():
+		return Vector2.ZERO
+	var c := Vector2.ZERO
+	for p in pts:
+		c += p
+	return c / float(pts.size())
+
+
+## True when `p` is inside a roof (a building) on `level`.
+static func in_building(d: Dictionary, level: int, p: Vector2) -> bool:
+	for r in d.get("roofs", []):
+		if level_of(r) != level:
+			continue
+		var pts: PackedVector2Array = r["points"]
+		if pts.size() >= 3 and Geometry2D.is_point_in_polygon(p, pts):
+			return true
+	return false
+
+
+## Is something on `level` at `p` seen by a viewer standing on `viewer_level`?
+## Same level: always. The basement is cut off from every other level. Between the ground and
+## second floors only what is outdoors shows: anything inside a building (under a roof) of its own
+## level is hidden, so you can still see and shoot at people outside from the other floor.
+static func level_shown(d: Dictionary, viewer_level: int, level: int, p: Vector2) -> bool:
+	if level == viewer_level:
+		return true
+	if level == LEVEL_BASEMENT or viewer_level == LEVEL_BASEMENT:
+		return false
+	return not in_building(d, level, p)
+
+
+## Stairs join two levels. The object sits on `level` and leads to `to`; it also shows on the
+## `to` level (leading back), so the same stairwell works in both directions.
+static func new_stairs(pos: Vector2, rot: float = 0.0, from_level: int = LEVEL_GROUND, to_level: int = LEVEL_UPPER, width: float = 56.0, depth: float = 80.0) -> Dictionary:
+	return {"pos": pos, "rot": rot, "level": from_level, "to": to_level, "width": width, "depth": depth}
+
+
+## True when a stairs dictionary is reachable from `viewer_level`.
+static func stairs_on(s: Dictionary, viewer_level: int) -> bool:
+	return viewer_level == level_of(s) or viewer_level == clampi(int(s.get("to", LEVEL_UPPER)), LEVEL_BASEMENT, LEVEL_UPPER)
+
+
 static func theme_terrain(theme: String) -> Array:
 	if THEMES.has(theme):
 		return THEMES[theme]["terrain"]
@@ -482,13 +561,28 @@ static func empty(theme: String = "fantasy") -> Dictionary:
 		"animals": [],
 		"openings": [],
 		"roofs": [],
+		"stairs": [],
+		"spawn_level": LEVEL_GROUND,
 	}
 
 
 ## A roof drawn above everything (see MapData.ROOFS). Hidden when the player is under it, and
 ## cut open along the line of sight through windows and open doors.
-static func new_roof(type: String, pts: PackedVector2Array) -> Dictionary:
-	return {"type": type, "points": pts}
+static func new_roof(type: String, pts: PackedVector2Array, format: String = ROOF_FORMAT_DEFAULT) -> Dictionary:
+	return {"type": type, "points": pts, "format": format}
+
+
+## Roof shapes, picked per roof in the editor: key -> label. "double" is the original look (every
+## edge slopes up to a ridge, i.e. a hip roof), "single" slopes one way only (a shed / lean-to roof),
+## "plain" is the texture with no slope shading or ridge lines.
+const ROOF_FORMATS := {"double": "Double Pitched", "single": "Single Pitched", "plain": "Plain"}
+const ROOF_FORMAT_DEFAULT := "double"
+
+
+## The roof's format; curved and flat roof types ("shape" round / flat) keep their own look.
+static func roof_format(r: Dictionary) -> String:
+	var f := str(r.get("format", ROOF_FORMAT_DEFAULT))
+	return f if ROOF_FORMATS.has(f) else ROOF_FORMAT_DEFAULT
 
 
 static func new_poly(type: String, pts: PackedVector2Array) -> Dictionary:
@@ -931,9 +1025,15 @@ static func to_dict(d: Dictionary) -> Dictionary:
 		"animals": [],
 		"openings": [],
 		"roofs": [],
+		"stairs": [],
 	}
+	if int(d.get("spawn_level", LEVEL_GROUND)) != LEVEL_GROUND:
+		out["spawn_level"] = clampi(int(d["spawn_level"]), LEVEL_BASEMENT, LEVEL_UPPER)
 	for r in d.get("roofs", []):
-		out["roofs"].append({"type": r["type"], "points": _pack(r["points"])})
+		var ro := {"type": r["type"], "points": _pack(r["points"])}
+		if roof_format(r) != ROOF_FORMAT_DEFAULT:
+			ro["format"] = roof_format(r)  # only written when not the default (double pitched)
+		out["roofs"].append(ro)
 	for p in d["polygons"]:
 		var po := {"type": p["type"], "points": _pack(p["points"])}
 		if int(p.get("coins", 0)) > 0:
@@ -993,7 +1093,15 @@ static func to_dict(d: Dictionary) -> Dictionary:
 				"patrol": _pack(a.get("patrol", PackedVector2Array()))})
 	for o in d.get("openings", []):
 		var op: Vector2 = o["pos"]
-		out["openings"].append({"kind": o["kind"], "pos": [snappedf(op.x, 0.01), snappedf(op.y, 0.01)], "rot": snappedf(float(o["rot"]), 0.0001), "width": o["width"], "thick": o["thick"]})
+		var oo := {"kind": o["kind"], "pos": [snappedf(op.x, 0.01), snappedf(op.y, 0.01)], "rot": snappedf(float(o["rot"]), 0.0001), "width": o["width"], "thick": o["thick"]}
+		if bool(o.get("flip", false)):
+			oo["flip"] = true  # door hinged at the other end; only written when set
+		out["openings"].append(oo)
+	for s in d.get("stairs", []):
+		var sp: Vector2 = s["pos"]
+		out["stairs"].append({"pos": [snappedf(sp.x, 0.01), snappedf(sp.y, 0.01)], "rot": snappedf(float(s["rot"]), 0.0001),
+				"level": level_of(s), "to": clampi(int(s.get("to", LEVEL_UPPER)), LEVEL_BASEMENT, LEVEL_UPPER),
+				"width": s.get("width", 56.0), "depth": s.get("depth", 80.0)})
 	# Editor groups: "group" id (> 0) on any object, only written when set.
 	for key in GROUPABLE:
 		var src: Array = d.get(key, [])
@@ -1002,11 +1110,22 @@ static func to_dict(d: Dictionary) -> Dictionary:
 			var g := int(src[i].get("group", 0))
 			if g > 0:
 				dst[i]["group"] = g
+	# Levels: "level" (0 basement, 2 second floor) is only written when it isn't the ground floor.
+	for key in LEVELED:
+		var lsrc: Array = d.get(key, [])
+		var ldst: Array = out[key]
+		for i in mini(lsrc.size(), ldst.size()):
+			if level_of(lsrc[i]) != LEVEL_GROUND:
+				ldst[i]["level"] = level_of(lsrc[i])
 	return out
 
 
+## Object lists whose items carry a "level" (stairs store theirs themselves).
+const LEVELED := ["polygons", "roofs", "walls", "props", "lights", "npcs", "animals", "openings"]
+
+
 ## Object lists that can be grouped in the editor (each object may carry "group": int > 0).
-const GROUPABLE := ["polygons", "roofs", "walls", "props", "lights", "npcs", "animals", "openings"]
+const GROUPABLE := ["polygons", "roofs", "walls", "props", "lights", "npcs", "animals", "openings", "stairs"]
 
 
 ## Reads "group" ids back onto loaded objects. `src` and `dst` must line up one to one.
@@ -1031,7 +1150,9 @@ static func from_dict(j: Dictionary) -> Dictionary:
 			d["polygons"][d["polygons"].size() - 1]["bounties"] = true
 	for r in j.get("roofs", []):
 		var rtype := str(r.get("type", "roof_shingle"))
-		d["roofs"].append(new_roof(rtype if ROOFS.has(rtype) else "roof_shingle", _unpack(r.get("points", []))))
+		var rfmt := str(r.get("format", ROOF_FORMAT_DEFAULT))
+		d["roofs"].append(new_roof(rtype if ROOFS.has(rtype) else "roof_shingle", _unpack(r.get("points", [])),
+				rfmt if ROOF_FORMATS.has(rfmt) else ROOF_FORMAT_DEFAULT))
 	for w in j.get("walls", []):
 		d["walls"].append(new_wall(_unpack(w.get("points", [])), bool(w.get("closed", false)), float(w.get("width", 12.0)), str(w.get("style", "wall"))))
 		if w.has("under"):
@@ -1049,6 +1170,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 			d["props"][d["props"].size() - 1]["opacity"] = clampf(float(pr["opacity"]), 0.0, 1.0)
 		if int(pr.get("group", 0)) > 0:  # read here: skipped props would break a by-index match
 			d["props"][d["props"].size() - 1]["group"] = int(pr["group"])
+		if int(pr.get("level", LEVEL_GROUND)) != LEVEL_GROUND:  # same reason as the group above
+			d["props"][d["props"].size() - 1]["level"] = clampi(int(pr["level"]), LEVEL_BASEMENT, LEVEL_UPPER)
 	for l in j.get("lights", []):
 		d["lights"].append(new_light(_v2(l.get("pos"), Vector2.ZERO), float(l.get("radius", 300.0)), Color(str(l.get("color", "ffbf73"))), float(l.get("energy", 1.0)), bool(l.get("flicker", false)), bool(l.get("npc_shadow", false))))
 	for n in j.get("npcs", []):
@@ -1093,10 +1216,31 @@ static func from_dict(j: Dictionary) -> Dictionary:
 		if not OPENING_KINDS.has(kind):
 			kind = "door"
 		d["openings"].append(new_opening(kind, _v2(o.get("pos"), Vector2.ZERO), float(o.get("rot", 0.0)), float(o.get("width", OPENING_KINDS[kind][1])), float(o.get("thick", 12.0))))
+		if bool(o.get("flip", false)):
+			d["openings"][d["openings"].size() - 1]["flip"] = true
+	for s in j.get("stairs", []):
+		var from_l := clampi(int(s.get("level", LEVEL_GROUND)), LEVEL_BASEMENT, LEVEL_UPPER)
+		var to_l := clampi(int(s.get("to", LEVEL_UPPER)), LEVEL_BASEMENT, LEVEL_UPPER)
+		if to_l == from_l:
+			to_l = LEVEL_UPPER if from_l != LEVEL_UPPER else LEVEL_GROUND
+		d["stairs"].append(new_stairs(_v2(s.get("pos"), Vector2.ZERO), float(s.get("rot", 0.0)), from_l, to_l,
+				clampf(float(s.get("width", 56.0)), 24.0, 400.0), clampf(float(s.get("depth", 80.0)), 24.0, 400.0)))
+	d["spawn_level"] = clampi(int(j.get("spawn_level", LEVEL_GROUND)), LEVEL_BASEMENT, LEVEL_UPPER)
 	for key in GROUPABLE:
 		if key != "props":
 			_load_groups(j.get(key, []), d[key])
+	for key in LEVELED:
+		if key != "props":  # props read theirs above (unknown prop types are skipped)
+			_load_levels(j.get(key, []), d[key])
 	return d
+
+
+## Reads "level" back onto loaded objects. `src` and `dst` must line up one to one.
+static func _load_levels(src: Array, dst: Array) -> void:
+	for i in mini(src.size(), dst.size()):
+		var lv := int(src[i].get("level", LEVEL_GROUND)) if src[i] is Dictionary else LEVEL_GROUND
+		if lv != LEVEL_GROUND:
+			dst[i]["level"] = clampi(lv, LEVEL_BASEMENT, LEVEL_UPPER)
 
 
 static func save_map(d: Dictionary, path: String) -> bool:

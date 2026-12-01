@@ -21,6 +21,19 @@ var _polys: Array = []  # [{pts: PackedVector2Array, color: Color}] already scal
 var _walls: Array = []  # [{pts: PackedVector2Array, closed: bool, width: float}]
 var _blocks: Array = []  # [{pos: Vector2, r: float}] solid props
 var _since := 0.0
+var _data: Dictionary = {}
+var _cur_level := 1
+var _bg_dirt := Color(0.42, 0.34, 0.2)
+
+
+## The player changed level: show that level's ground, walls and props (see MapData.level_shown).
+func set_level(l: int) -> void:
+	_cur_level = l
+	queue_redraw()
+
+
+func _shown(e: Dictionary) -> bool:
+	return MapData.level_shown(_data, _cur_level, int(e["level"]), e["c"])
 
 
 static func create(data: Dictionary) -> Minimap:
@@ -30,6 +43,9 @@ static func create(data: Dictionary) -> Minimap:
 
 
 func _setup(data: Dictionary) -> void:
+	_data = data
+	if MapData.TERRAIN.has(MapData.BASEMENT_BACKGROUND):
+		_bg_dirt = MapData.TERRAIN[MapData.BASEMENT_BACKGROUND]["a"]
 	_map_size = data["size"]
 	_scale = minf(MAX_SIZE.x / _map_size.x, MAX_SIZE.y / _map_size.y)
 	custom_minimum_size = _map_size * _scale
@@ -61,17 +77,19 @@ func _setup(data: Dictionary) -> void:
 			continue  # degenerate outline: skip rather than error
 		var col: Color = MapData.TERRAIN[key]["a"]
 		col.a = 1.0
-		_polys.append({"pts": pts, "color": col})
+		_polys.append({"pts": pts, "color": col, "level": MapData.level_of(poly), "c": MapData.centroid(poly["points"])})
 	for w in data["walls"]:
 		var wp := PackedVector2Array()
 		for p in w["points"]:
 			wp.append((p as Vector2) * _scale)
 		if wp.size() >= 2:
-			_walls.append({"pts": wp, "closed": bool(w.get("closed", false)), "width": maxf(float(w.get("width", 12.0)) * _scale, 1.0)})
+			_walls.append({"pts": wp, "closed": bool(w.get("closed", false)), "width": maxf(float(w.get("width", 12.0)) * _scale, 1.0),
+					"level": MapData.level_of(w), "c": MapData.centroid(w["points"])})
 	for pr in data["props"]:
 		var def: Dictionary = MapData.PROPS.get(pr["type"], {})
 		if float(def.get("solid", 0.0)) > 0.0 or def.has("rect"):
-			_blocks.append({"pos": (pr["pos"] as Vector2) * _scale, "r": maxf(float(def.get("radius", 10.0)) * float(pr["scale"]) * _scale * 0.5, 1.0)})
+			_blocks.append({"pos": (pr["pos"] as Vector2) * _scale, "r": maxf(float(def.get("radius", 10.0)) * float(pr["scale"]) * _scale * 0.5, 1.0),
+					"level": MapData.level_of(pr), "c": pr["pos"]})
 
 
 func _process(delta: float) -> void:
@@ -113,25 +131,29 @@ func _explored(n: Node2D) -> bool:
 
 func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
-	draw_rect(rect, _bg)
+	draw_rect(rect, _bg_dirt if _cur_level == MapData.LEVEL_BASEMENT else _bg)
 	for p in _polys:
-		draw_colored_polygon(p["pts"], p["color"])
+		if _shown(p):
+			draw_colored_polygon(p["pts"], p["color"])
 	for w in _walls:
+		if not _shown(w):
+			continue
 		var pts: PackedVector2Array = w["pts"]
 		if w["closed"]:
 			pts = PackedVector2Array(pts)
 			pts.append(pts[0])
 		draw_polyline(pts, Color(0.12, 0.1, 0.09), w["width"])
 	for b in _blocks:
-		draw_circle(b["pos"], b["r"], Color(0.18, 0.2, 0.16, 0.9))
+		if _shown(b):
+			draw_circle(b["pos"], b["r"], Color(0.18, 0.2, 0.16, 0.9))
 	# Fog of war: unexplored areas are hidden, and so are markers inside them.
 	draw_texture_rect(_fog_tex, rect, false)
 	# Live markers.
 	for n in get_tree().get_nodes_in_group("props"):
-		if n is PropNode and (n as PropNode).kind == MapData.WEAPON_PROP and _explored(n):
+		if n is PropNode and (n as PropNode).kind == MapData.WEAPON_PROP and not (n as PropNode).off_level and _explored(n):
 			draw_circle(_at(n), 3.0, Color(1.0, 0.85, 0.3))
 	for n in get_tree().get_nodes_in_group("npcs"):
-		if n is NpcNode and (n as NpcNode).hp > 0:
+		if n is NpcNode and (n as NpcNode).hp > 0 and not (n as NpcNode).off_level:
 			var hostile := (n as NpcNode).disposition == "hostile"
 			if not _explored(n):
 				continue  # hidden in the fog, hostile or not

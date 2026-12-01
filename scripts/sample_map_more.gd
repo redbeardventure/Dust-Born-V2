@@ -122,8 +122,6 @@ static func create_snow() -> Dictionary:
 	d["props"].append(P.call("stump", Vector2(850, 740), 1.0, 0.0, 9))
 	d["props"].append(P.call("stump", Vector2(950, 820), 1.0, 0.0, 10))
 	d["props"].append(P.call("stump", Vector2(860, 840), 1.0, 0.0, 11))
-	d["props"].append(P.call("snowman", Vector2(650, 740), 1.0, 0.0, 12))
-	d["props"].append(P.call("snowman", Vector2(1010, 640), 1.2, 0.5, 13))
 	d["props"].append(P.call("crate", Vector2(980, 760), 0.9, 0.1, 14))
 
 	_lights(d, [[570, 520]], Color(1.0, 0.72, 0.42), 0.9, 360.0, true)

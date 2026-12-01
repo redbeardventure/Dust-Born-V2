@@ -254,7 +254,7 @@
 			"description": "",
 			"icon": "wilderness",
 			"id": 1,
-			"map": "user://maps/DustyCreek.json",
+			"map": "user://maps/SilverCanyon.json",
 			"name": "Dusty Creek",
 			"pos": [
 				0.1036,

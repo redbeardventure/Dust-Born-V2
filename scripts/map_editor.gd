@@ -4,9 +4,9 @@ extends Node2D
 ## Tools: Select, Polygon, Wall, Prop, Light, Spawn, NPC.
 ## Right or middle mouse drag = pan, wheel = zoom, arrows = pan. Ctrl+Z / Ctrl+Y undo / redo, Ctrl+S save.
 
-enum Tool { SELECT, POLYGON, WALL, PROP, LIGHT, SPAWN, NPC, ANIMAL, OPENING, ROOF, DESTINATION }
+enum Tool { SELECT, POLYGON, WALL, PROP, LIGHT, SPAWN, NPC, ANIMAL, OPENING, ROOF, STAIRS, DESTINATION }
 
-const TOOL_NAMES := ["Select (V)", "Polygon (P)", "Wall (W)", "Prop (O)", "Light (L)", "Spawn (T)", "NPC (N)", "Animal (A)", "Door / Window (D)", "Roof (H)", "Destination (G)"]
+const TOOL_NAMES := ["Select (V)", "Polygon (P)", "Wall (W)", "Prop (O)", "Light (L)", "Spawn (T)", "NPC (N)", "Animal (A)", "Door / Window (D)", "Roof (H)", "Stairs (I)", "Destination (G)"]
 const PATROL_HINT := "PATROL AREA: click to add points. Click the first point, press Enter or right-click to close. Backspace removes the last point, Esc cancels."
 const TOOL_HINTS := [
 	"SELECT: click to select, drag to move. Drag white handles to edit points. Double-click an edge to add a point, right-click a point to remove it. Del deletes. [ ] change draw order. C copies, V pastes at the cursor. Drag on empty ground or an unselected floor to box-select (Shift adds; Shift-click toggles one). Ctrl+G groups, Ctrl+Shift+G ungroups, Ctrl+A selects all. Q / E rotate the selection 15° (hold to keep turning).",
@@ -19,6 +19,7 @@ const TOOL_HINTS := [
 	"ANIMAL: click to place an animal (rat, wolf...) with the settings at the top. Hostile animals attack when you come closer than their aggro range; friendly ones leave you alone until hurt. Select an animal, then use 'Draw patrol area' to set where it wanders.",
 	"DOOR / WINDOW: click on a wall to set a door or window into it (it snaps to the wall and cuts a gap). Windows let light through; doors can be opened or kicked open in play-test.",
 	"ROOF: click to add points. Click the first point, press Enter or right-click to close. Roofs sit above everything. In play-test the whole roof lifts when one of its doors is opened (and stays off), while the player is near one of its windows, or when the player walks under it (a roof with no doors then stays off too). Use the roof button below the tools to show / hide them.",
+	"STAIRS: click to place a stairwell on the level you are editing (the level buttons at the bottom, or keys 0 / 1 / 2). Use the settings at the top to pick the level it leads to. It shows on both levels it joins; in play-test, walking onto it takes the player to the other level. Q / E rotate it; the arrow shows the way up.",
 	"DESTINATION: click to add points. Click the first point, press Enter or right-click to close. Walking into this area completes the map. Use the settings at the top to set the coins the player must carry and whether every bounty must be dead first.",
 ]
 const GRID := 32.0
@@ -105,6 +106,7 @@ var wall_bar: PanelContainer
 var terrain_bar: PanelContainer
 var roof_bar: PanelContainer
 var roof_opt: OptionButton
+var roof_format_opt: OptionButton
 var roof_keys: Array = []
 var roof_toggle: Button
 var dest_bar: PanelContainer
@@ -138,6 +140,16 @@ var npc_weapon_opt: OptionButton
 var opening_bar: PanelContainer
 var opening_kind_opt: OptionButton
 var opening_width: SpinBox
+var opening_flip_check: CheckBox
+# Levels: the editor works on one level at a time (0 basement, 1 ground floor, 2 second floor).
+var cur_level := MapData.LEVEL_GROUND
+var level_buttons: Array = []
+var show_all_check: CheckBox
+var stairs_bar: PanelContainer
+var stairs_from_opt: OptionButton
+var stairs_to_opt: OptionButton
+var stairs_width: SpinBox
+var stairs_depth: SpinBox
 var npc_head_opt: OptionButton
 var npc_loot_opt: OptionButton
 var npc_disp_opt: OptionButton
@@ -171,6 +183,8 @@ func _ready() -> void:
 	data = MapData.working
 	if not data.has("animals"):
 		data["animals"] = []  # map created before animals existed
+	if not data.has("stairs"):
+		data["stairs"] = []  # map created before levels existed
 
 	renderer = MapRenderer.new()
 	renderer.lighting_enabled = true  # matches the "Lighting preview" checkbox default
@@ -350,19 +364,6 @@ func _build_tool_bar() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 4)
 	bar.add_child(col)
-	# Play-test button at the top of the tool column (not a tool, so outside the button group).
-	var play_btn := Button.new()
-	play_btn.custom_minimum_size = Vector2(44, 44)
-	play_btn.tooltip_text = "Play-test this map"
-	play_btn.focus_mode = Control.FOCUS_NONE
-	play_btn.pressed.connect(_play)
-	var play_ic := Control.new()
-	play_ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	play_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	play_ic.draw.connect(_draw_history_icon.bind(play_ic, "play"))
-	play_btn.add_child(play_ic)
-	col.add_child(play_btn)
-	col.add_child(HSeparator.new())
 	var group := ButtonGroup.new()
 	for i in TOOL_NAMES.size():
 		var b := Button.new()
@@ -390,6 +391,7 @@ func _build_tool_bar() -> void:
 		col.add_child(b)
 		tool_buttons.append(b)
 	tool_buttons[0].button_pressed = true
+	col.move_child(tool_buttons[Tool.STAIRS], tool_buttons[Tool.ROOF].get_index())  # stairs sit just above the roof tool
 	# Roof visibility toggle: not a tool, so it stays out of the tool button group.
 	col.add_child(HSeparator.new())
 	roof_toggle = Button.new()
@@ -464,7 +466,8 @@ func _build_history_bar() -> void:
 	menu.add_child(menu_icon)
 	row.add_child(menu)
 	var defs := [["Save (Ctrl+S)", "save", _save], ["Undo (Ctrl+Z)", "undo", undo], ["Redo (Ctrl+Y)", "redo", redo],
-			["Copy selected (C / Ctrl+C)", "copy", _copy_selected], ["Paste (V / Ctrl+V)", "paste", _paste.bind(false)]]
+			["Copy selected (C / Ctrl+C)", "copy", _copy_selected], ["Paste (V / Ctrl+V)", "paste", _paste.bind(false)],
+			["Play-test this map", "play", _play]]
 	for d in defs:
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(44, 44)
@@ -575,10 +578,12 @@ func _build_prop_bar() -> void:
 	prop_search.custom_minimum_size.x = 140
 	prop_search.text_changed.connect(func(_t: String) -> void: _apply_prop_filter())
 	row.add_child(prop_search)
+	prop_search.visible = false  # the grid picker has its own search box
 	prop_opt = OptionButton.new()
 	prop_opt.custom_minimum_size.x = 200
 	prop_opt.item_selected.connect(_on_prop_selected)
 	row.add_child(prop_opt)
+	_make_grid_picker(prop_opt, "Search props...")
 	scale_spin = _spin(row, "Scale", 0.2, 4.0, 1.0, 0.05, _on_prop_scale)
 	rot_spin = _spin(row, "Rotate", -180, 180, 0, 5, _on_prop_rot)
 	# The compass (same as the guard's Facing) replaces the number box; rot_spin stays as its hidden value.
@@ -644,6 +649,7 @@ func _build_terrain_bar() -> void:
 	terrain_opt.custom_minimum_size.x = 200
 	terrain_opt.item_selected.connect(_on_terrain_selected)
 	_row(row, "Terrain", terrain_opt)
+	_make_grid_picker(terrain_opt, "Search textures...")
 
 
 ## Destination settings: coins needed and bounties-first. Shown for a selected destination or the Destination tool.
@@ -688,10 +694,119 @@ func _build_roof_bar() -> void:
 	roof_opt.select(0)
 	roof_opt.item_selected.connect(_on_roof_selected)
 	_row(row, "Roof", roof_opt)
+	_make_grid_picker(roof_opt, "Search roofs...")
+	roof_format_opt = OptionButton.new()
+	for k in MapData.ROOF_FORMATS:
+		roof_format_opt.add_item(str(MapData.ROOF_FORMATS[k]))
+	roof_format_opt.tooltip_text = "Double Pitched: slopes up from every edge to a ridge.\nSingle Pitched: one slope (down toward the bottom of the screen; rotate the roof to turn it).\nPlain: just the texture, no slopes or ridge lines.\n(Curved roofs such as wagon canvas keep their own shape.)"
+	roof_format_opt.item_selected.connect(_on_roof_format)
+	_row(row, "Format", roof_format_opt, 54)
 
 
 func _roof_key() -> String:
 	return roof_keys[maxi(roof_opt.selected, 0)]
+
+
+# ------------------------------------------------------------------ grid picker
+
+const GRID_PICK_COLS := 8
+const GRID_PICK_CELL := 52
+
+## Clicking `ob` opens a grid of its items' icons instead of the long list. Names show as tooltips,
+## and a search box at the top filters the grid by name. Picking an item selects it in `ob` and
+## emits item_selected, so `ob` keeps working exactly as before.
+func _make_grid_picker(ob: OptionButton, hint: String) -> void:
+	var catcher := Button.new()  # covers the dropdown, so its own list never opens
+	catcher.flat = true
+	catcher.focus_mode = Control.FOCUS_NONE
+	catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	catcher.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	ob.add_child(catcher)
+	var popup := PopupPanel.new()
+	ob.add_child(popup)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	popup.add_child(col)
+	var search := LineEdit.new()
+	search.placeholder_text = hint
+	search.clear_button_enabled = true
+	col.add_child(search)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(GRID_PICK_COLS * (GRID_PICK_CELL + 4) + 12, 330)
+	col.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = GRID_PICK_COLS
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	scroll.add_child(grid)
+	var empty := Label.new()
+	empty.text = "No matches"
+	empty.visible = false
+	col.add_child(empty)
+
+	var fill := func() -> void:
+		for c in grid.get_children():
+			grid.remove_child(c)
+			c.queue_free()
+		var q := search.text.strip_edges().to_lower()
+		var shown := 0
+		for i in ob.item_count:
+			var label := ob.get_item_text(i)
+			if q != "" and not label.to_lower().contains(q):
+				continue
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(GRID_PICK_CELL, GRID_PICK_CELL)
+			b.tooltip_text = label
+			b.focus_mode = Control.FOCUS_NONE
+			var ic := ob.get_item_icon(i)
+			if ic != null:
+				b.icon = ic
+				b.expand_icon = true
+				b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			else:
+				b.text = label.substr(0, 6)  # no picture: a short name instead
+				b.clip_text = true
+			if i == ob.selected:
+				var on := StyleBoxFlat.new()
+				on.bg_color = Color(0.22, 0.36, 0.58)
+				on.border_color = Color(1.0, 0.82, 0.25)
+				on.set_border_width_all(2)
+				on.set_corner_radius_all(4)
+				b.add_theme_stylebox_override("normal", on)
+			b.pressed.connect(func() -> void:
+				popup.hide()
+				ob.select(i)
+				ob.item_selected.emit(i))
+			grid.add_child(b)
+			shown += 1
+		empty.visible = shown == 0
+	search.text_changed.connect(func(_t: String) -> void: fill.call())
+	search.text_submitted.connect(func(_t: String) -> void:
+		var first: Button = grid.get_child(0) as Button if grid.get_child_count() > 0 else null
+		if first != null:
+			first.pressed.emit())  # Enter picks the first match
+	catcher.pressed.connect(func() -> void:
+		search.text = ""
+		fill.call()
+		var at := ob.get_screen_position() + Vector2(0, ob.size.y + 2)
+		var want := Vector2(scroll.custom_minimum_size.x + 16, scroll.custom_minimum_size.y + 60)
+		var vs := get_viewport().get_visible_rect().size
+		at.x = clampf(at.x, 4.0, maxf(vs.x - want.x - 4.0, 4.0))  # stay on screen near the right edge
+		popup.popup(Rect2i(Vector2i(at), Vector2i.ZERO))
+		search.grab_focus())
+
+
+func _roof_format() -> String:
+	return MapData.ROOF_FORMATS.keys()[maxi(roof_format_opt.selected, 0)]
+
+
+func _on_roof_format(i: int) -> void:
+	if _ui_lock or sel_kind != "roof":
+		return  # Roof tool: the choice applies to the next roof drawn
+	push_undo()
+	data["roofs"][sel_idx]["format"] = MapData.ROOF_FORMATS.keys()[i]
+	renderer.rebuild_roofs()
 
 
 func _on_roof_selected(i: int) -> void:
@@ -724,6 +839,20 @@ func _build_opening_bar() -> void:
 	opening_kind_opt.item_selected.connect(_on_opening_kind)
 	_row(row, "Type", opening_kind_opt, 40)
 	opening_width = _spin(row, "Width", 24, 200, 48, 4, _on_opening_width)
+	opening_flip_check = _check(row, "Flip hinge", false, _on_opening_flip)
+	opening_flip_check.tooltip_text = "Hinge the door at the other end of the doorway (the leaf opens from the opposite side)."
+	opening_flip_check.focus_mode = Control.FOCUS_NONE
+
+
+func _on_opening_flip(on: bool) -> void:
+	if _ui_lock or sel_kind != "opening":
+		return  # Door tool: applies to the next door placed
+	push_undo()
+	if on:
+		data["openings"][sel_idx]["flip"] = true
+	else:
+		data["openings"][sel_idx].erase("flip")
+	renderer.rebuild_openings()
 
 
 func _opening_kind() -> String:
@@ -756,8 +885,8 @@ func _wall_snap(pos: Vector2) -> Dictionary:
 	var best := {}
 	var best_d := 22.0 / camera.zoom.x + 8.0
 	for w in data["walls"]:
-		if w.get("style", "wall") == "rail":
-			continue
+		if w.get("style", "wall") == "rail" or not _on_level(w):
+			continue  # doors and windows only snap to walls on the level being edited
 		var pts: PackedVector2Array = w["points"]
 		var segs := pts.size() if w["closed"] else pts.size() - 1
 		for i in segs:
@@ -777,7 +906,9 @@ func _place_opening(p: Vector2) -> void:
 	push_undo()
 	var s := _wall_snap(p)
 	var o := MapData.new_opening(_opening_kind(), s.get("pos", p), s.get("rot", 0.0), opening_width.value, s.get("thick", 12.0))
-	data["openings"].append(o)
+	if opening_flip_check.button_pressed and _opening_kind() == "door":
+		o["flip"] = true
+	data["openings"].append(_stamp(o))
 	renderer.rebuild_openings()
 	_select("opening", data["openings"].size() - 1)
 
@@ -796,6 +927,198 @@ func _opening_corners(o: Dictionary, grow: float = 0.0) -> PackedVector2Array:
 	return PackedVector2Array([
 		c + Vector2(-hx, -hy).rotated(r), c + Vector2(hx, -hy).rotated(r),
 		c + Vector2(hx, hy).rotated(r), c + Vector2(-hx, hy).rotated(r)])
+
+
+# ------------------------------------------------------------------ levels
+
+## Level buttons (Basement / Ground floor / Second floor) at the bottom left. The editor works on
+## one level at a time: only that level's objects can be picked, and new objects land on it.
+func _build_level_bar() -> void:
+	var bar := PanelContainer.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui.add_child(bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	bar.add_child(row)
+	var title := Label.new()
+	title.text = "Level"
+	title.add_theme_color_override("font_color", Color(0.95, 0.85, 0.5))
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(title)
+	var group := ButtonGroup.new()
+	for l in 3:
+		var b := Button.new()
+		b.toggle_mode = true
+		b.button_group = group
+		b.text = "%d  %s" % [l, MapData.LEVEL_NAMES[l]] if l != 1 else "1  Ground floor"
+		b.tooltip_text = "Edit the %s (key %d). Only objects on this level can be selected, and new objects are placed on it." % [str(MapData.LEVEL_NAMES[l]).to_lower(), l]
+		b.custom_minimum_size = Vector2(130, 34)
+		b.focus_mode = Control.FOCUS_NONE
+		var active := StyleBoxFlat.new()
+		active.bg_color = Color(0.22, 0.36, 0.58)
+		active.border_color = Color(1.0, 0.82, 0.25)
+		active.set_border_width_all(3)
+		active.set_corner_radius_all(6)
+		b.add_theme_stylebox_override("pressed", active)
+		b.add_theme_stylebox_override("hover_pressed", active)
+		b.pressed.connect(_set_level.bind(l))
+		row.add_child(b)
+		level_buttons.append(b)
+	level_buttons[cur_level].set_pressed_no_signal(true)
+	show_all_check = _check(row, "Show all levels", false, func(on: bool) -> void:
+		renderer.set_show_all_levels(on)
+		overlay.queue_redraw())
+	show_all_check.tooltip_text = "Draw every level at once (the ones you are not editing are dimmed). The basement's dirt floor only shows on the basement."
+	show_all_check.focus_mode = Control.FOCUS_NONE
+	bar.anchor_left = 0.0
+	bar.anchor_right = 0.0
+	bar.anchor_top = 1.0
+	bar.anchor_bottom = 1.0
+	bar.grow_horizontal = Control.GROW_DIRECTION_END
+	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar.offset_left = 72
+	bar.offset_bottom = -44
+
+
+## Switches the level being edited. The map redraws as that level would be seen in play-test
+## (basement: only the basement over dirt; floors 1 and 2: outdoors on the other floor stays visible).
+func _set_level(l: int) -> void:
+	l = clampi(l, MapData.LEVEL_BASEMENT, MapData.LEVEL_UPPER)
+	cur_level = l
+	cur_points = PackedVector2Array()
+	drawing_patrol = false
+	drag = ""
+	renderer.set_level(l)
+	for i in level_buttons.size():
+		level_buttons[i].set_pressed_no_signal(i == l)
+	_select("", -1)  # what was selected may now be on a hidden level
+	_update_light_box()
+	overlay.queue_redraw()
+
+
+## Item on the level being edited?
+func _on_level(item: Dictionary) -> bool:
+	return MapData.level_of(item) == cur_level
+
+
+## Puts `item` on the level being edited (new objects land on it) and returns it.
+func _stamp(item: Dictionary) -> Dictionary:
+	item["level"] = cur_level
+	return item
+
+
+func _level_option() -> OptionButton:
+	var ob := OptionButton.new()
+	for l in 3:
+		ob.add_item(str(MapData.LEVEL_NAMES[l]))
+	return ob
+
+
+## Where new stairs lead by default: up from the basement / ground floor, down from the second floor.
+func _default_stairs_to(from_level: int) -> int:
+	return MapData.LEVEL_UPPER if from_level == MapData.LEVEL_GROUND else MapData.LEVEL_GROUND
+
+
+## Stairs bar. Shown while stairs are selected or the Stairs tool is active.
+func _build_stairs_bar() -> void:
+	stairs_bar = PanelContainer.new()
+	stairs_bar.visible = false
+	_top_stack().add_child(stairs_bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	stairs_bar.add_child(row)
+	stairs_from_opt = _level_option()
+	stairs_from_opt.item_selected.connect(_on_stairs_from)
+	stairs_from_opt.tooltip_text = "The level the stairs are placed on (new stairs use the level you are editing)."
+	_row(row, "From", stairs_from_opt, 36)
+	stairs_to_opt = _level_option()
+	stairs_to_opt.select(MapData.LEVEL_UPPER)
+	stairs_to_opt.item_selected.connect(_on_stairs_to)
+	stairs_to_opt.tooltip_text = "The level the stairs lead to. They show on both levels, so they also lead back."
+	_row(row, "Leads to", stairs_to_opt, 56)
+	stairs_width = _spin(row, "Width", 24, 400, 56, 4, _on_stairs_size)
+	stairs_depth = _spin(row, "Length", 24, 400, 80, 4, _on_stairs_size)
+
+
+func _on_stairs_from(i: int) -> void:
+	if _ui_lock or sel_kind != "stairs":
+		return
+	push_undo()
+	var st: Dictionary = data["stairs"][sel_idx]
+	st["level"] = i
+	if int(st["to"]) == i:
+		st["to"] = _default_stairs_to(i)
+	renderer.rebuild_stairs()
+	_sync_ui()
+
+
+func _on_stairs_to(i: int) -> void:
+	if _ui_lock:
+		return
+	if sel_kind == "stairs":
+		var st: Dictionary = data["stairs"][sel_idx]
+		if i == MapData.level_of(st):
+			_ui_lock = true
+			stairs_to_opt.select(int(st["to"]))  # a stairwell has to lead somewhere else
+			_ui_lock = false
+			return
+		push_undo()
+		st["to"] = i
+		renderer.rebuild_stairs()
+
+
+func _on_stairs_size(_v: float) -> void:
+	if _ui_lock or sel_kind != "stairs":
+		return
+	push_undo("stairs_size")
+	data["stairs"][sel_idx]["width"] = stairs_width.value
+	data["stairs"][sel_idx]["depth"] = stairs_depth.value
+	renderer.rebuild_stairs()
+
+
+func _place_stairs(p: Vector2) -> void:
+	push_undo()
+	var to := stairs_to_opt.selected
+	if to < 0 or to == cur_level:
+		to = _default_stairs_to(cur_level)
+	data["stairs"].append(MapData.new_stairs(p, 0.0, cur_level, to, stairs_width.value, stairs_depth.value))
+	renderer.rebuild_stairs()
+	_select("stairs", data["stairs"].size() - 1)
+
+
+func _in_stairs(st: Dictionary, pos: Vector2) -> bool:
+	var l: Vector2 = (pos - st["pos"]).rotated(-float(st["rot"]))
+	return absf(l.x) < float(st["width"]) * 0.5 + 4.0 and absf(l.y) < float(st["depth"]) * 0.5 + 4.0
+
+
+func _stairs_corners(st: Dictionary, grow: float = 0.0) -> PackedVector2Array:
+	var hx := float(st["width"]) * 0.5 + grow
+	var hy := float(st["depth"]) * 0.5 + grow
+	var r := float(st["rot"])
+	var c: Vector2 = st["pos"]
+	return PackedVector2Array([
+		c + Vector2(-hx, -hy).rotated(r), c + Vector2(hx, -hy).rotated(r),
+		c + Vector2(hx, hy).rotated(r), c + Vector2(-hx, hy).rotated(r)])
+
+
+## Moves every selected object (except stairs, which keep their own two levels) to level `l`.
+func _move_selection_to_level(l: int) -> void:
+	var list := _sel_list()
+	if list.is_empty():
+		return
+	push_undo()
+	var kinds := {}
+	for e in list:
+		if e[0] == "stairs":
+			continue
+		data[KIND_KEYS[e[0]]][e[1]]["level"] = l
+		kinds[e[0]] = true
+	for k in kinds:
+		_rebuild_kind(k)
+	if kinds.has("wall"):
+		renderer.rebuild_openings()
+	_select("", -1)  # it may now be on a level that isn't shown
+	overlay.queue_redraw()
 
 
 ## NPC settings bar. Shown while an NPC is selected or the NPC tool is active
@@ -993,7 +1316,7 @@ func _on_animal_changed() -> void:
 
 func _place_animal(p: Vector2) -> void:
 	push_undo()
-	data["animals"].append(_animal_from_ui(p))
+	data["animals"].append(_stamp(_animal_from_ui(p)))
 	renderer.rebuild_animals()
 	_select("animal", data["animals"].size() - 1)
 
@@ -1025,7 +1348,7 @@ func _top_stack() -> HFlowContainer:
 		ui.add_child(top_stack)
 		# Spans from the icon bar in the top-left corner to the right edge.
 		top_stack.anchor_right = 1.0
-		top_stack.offset_left = 348  # leaves room for the settings/undo/redo buttons in the top-left corner
+		top_stack.offset_left = 400  # leaves room for the settings/undo/redo buttons in the top-left corner
 		top_stack.offset_right = -8
 		top_stack.offset_top = 8
 	return top_stack
@@ -1070,6 +1393,18 @@ func _build_selection_bar() -> void:
 			ungroup_btn = b
 		if d[1] == "rot_left" or d[1] == "rot_right":
 			b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS  # turn on mouse-down, not on release
+	# Moves the selected objects to another level (they leave this level's view).
+	var lvl_pick := OptionButton.new()
+	lvl_pick.add_item("Move to level...")
+	for l in 3:
+		lvl_pick.add_item(str(MapData.LEVEL_NAMES[l]))
+	lvl_pick.tooltip_text = "Move the selected objects to another level"
+	lvl_pick.focus_mode = Control.FOCUS_NONE
+	lvl_pick.item_selected.connect(func(i: int) -> void:
+		if i > 0:
+			_move_selection_to_level(i - 1)
+		lvl_pick.select(0))
+	row.add_child(lvl_pick)
 
 
 func _draw_sel_icon(c: Control, kind: String) -> void:
@@ -1205,6 +1540,13 @@ func _draw_tool_icon(c: Control, tool_id: int) -> void:
 			c.draw_rect(Rect2(P.call(10, 8), Vector2(24, 7) * u), Color(0.62, 0.84, 0.95, 0.6))
 			c.draw_rect(Rect2(P.call(10, 8), Vector2(24, 7) * u), Color("4a3a2c"), false, 1.5 * u)
 			c.draw_line(P.call(22, 8), P.call(22, 15), Color("4a3a2c"), 1.5 * u)
+		Tool.STAIRS:  # steps with an up arrow
+			for k in 5:
+				var sy := 33.0 - float(k) * 5.5
+				var tone := Color("8a6338").lerp(Color("c9a066"), float(k) / 4.0)
+				c.draw_rect(Rect2(P.call(10.0 + float(k) * 3.0, sy), Vector2(24.0 - float(k) * 3.0, 5.5) * u), tone)
+				c.draw_line(P.call(10.0 + float(k) * 3.0, sy), P.call(34, sy), Color(0.1, 0.07, 0.04), 1.2 * u)
+			c.draw_colored_polygon(PackedVector2Array([P.call(31, 6), P.call(37, 14), P.call(25, 14)]), gold)
 		Tool.DESTINATION:  # gold target ring with a chequered flag
 			c.draw_arc(P.call(22, 22), 15.0 * u, 0.0, TAU, 24, gold, w)
 			c.draw_line(P.call(17, 32), P.call(17, 11), white, w)
@@ -1292,6 +1634,7 @@ func _build_ui() -> void:
 
 	_build_tool_bar()
 	_build_history_bar()
+	_build_level_bar()
 
 	_build_terrain_bar()
 	_build_roof_bar()
@@ -1301,6 +1644,7 @@ func _build_ui() -> void:
 	_build_npc_bar()
 	_build_animal_bar()
 	_build_opening_bar()
+	_build_stairs_bar()
 
 	# Light settings bar at the top (shown for a selected light or the Light tool).
 	light_box = PanelContainer.new()
@@ -1452,6 +1796,8 @@ func _rebuild_kind(kind: String) -> void:
 			renderer.rebuild_animals()
 		"opening":
 			renderer.rebuild_openings()
+		"stairs":
+			renderer.rebuild_stairs()
 
 
 func _vertex_at(pts: PackedVector2Array, pos: Vector2) -> int:
@@ -1483,36 +1829,42 @@ func _nearest_edge(pts: PackedVector2Array, closed: bool, pos: Vector2) -> int:
 
 func _pick(pos: Vector2) -> Array:
 	var z := camera.zoom.x
+	# Only objects on the level being edited can be picked (stairs: either level they join).
 	for i in range(data["lights"].size() - 1, -1, -1):
-		if pos.distance_to(data["lights"][i]["pos"]) < 14.0 / z:
+		if _on_level(data["lights"][i]) and pos.distance_to(data["lights"][i]["pos"]) < 14.0 / z:
 			return ["light", i]
 	for i in range(data["npcs"].size() - 1, -1, -1):
-		if pos.distance_to(data["npcs"][i]["pos"]) < maxf(26.0, 20.0 / z):  # generous, so NPCs are easy to grab
+		if _on_level(data["npcs"][i]) and pos.distance_to(data["npcs"][i]["pos"]) < maxf(26.0, 20.0 / z):  # generous, so NPCs are easy to grab
 			return ["npc", i]
 	for i in range(data["animals"].size() - 1, -1, -1):
-		if pos.distance_to(data["animals"][i]["pos"]) < maxf(22.0, 18.0 / z):
+		if _on_level(data["animals"][i]) and pos.distance_to(data["animals"][i]["pos"]) < maxf(22.0, 18.0 / z):
 			return ["animal", i]
 	for i in range(data["openings"].size() - 1, -1, -1):
-		if _in_opening(data["openings"][i], pos):
+		if _on_level(data["openings"][i]) and _in_opening(data["openings"][i], pos):
 			return ["opening", i]
+	for i in range(data["stairs"].size() - 1, -1, -1):
+		if MapData.stairs_on(data["stairs"][i], cur_level) and _in_stairs(data["stairs"][i], pos):
+			return ["stairs", i]
 	for i in range(data["props"].size() - 1, -1, -1):
 		var pr: Dictionary = data["props"][i]
+		if not _on_level(pr):
+			continue
 		var rad: float = MapData.PROPS.get(pr["type"], MapData.PROPS["tree"])["radius"] * float(pr["scale"])
 		if pos.distance_to(pr["pos"]) < maxf(rad * 0.8, 8.0 / z):
 			return ["prop", i]
 	for i in range(data["walls"].size() - 1, -1, -1):
 		var w: Dictionary = data["walls"][i]
-		if MapData.dist_to_path(pos, w["points"], w["closed"]) < float(w["width"]) * 0.5 + 8.0 / z:
+		if _on_level(w) and MapData.dist_to_path(pos, w["points"], w["closed"]) < float(w["width"]) * 0.5 + 8.0 / z:
 			return ["wall", i]
 	# Roofs cover everything, so they are picked last: things under a roof stay selectable.
 	if renderer.roofs_visible:
 		for i in range(data["roofs"].size() - 1, -1, -1):
 			var rpts: PackedVector2Array = data["roofs"][i]["points"]
-			if rpts.size() >= 3 and Geometry2D.is_point_in_polygon(pos, rpts):
+			if _on_level(data["roofs"][i]) and rpts.size() >= 3 and Geometry2D.is_point_in_polygon(pos, rpts):
 				return ["roof", i]
 	for i in range(data["polygons"].size() - 1, -1, -1):
 		var pts: PackedVector2Array = data["polygons"][i]["points"]
-		if pts.size() >= 3 and Geometry2D.is_point_in_polygon(pos, pts):
+		if _on_level(data["polygons"][i]) and pts.size() >= 3 and Geometry2D.is_point_in_polygon(pos, pts):
 			return ["polygon", i]
 	return []
 
@@ -1602,6 +1954,7 @@ func _sync_ui() -> void:
 				dest_bounty_check.set_pressed_no_signal(bool(data["polygons"][sel_idx].get("bounties", false)))
 		"roof":
 			roof_opt.select(maxi(roof_keys.find(str(data["roofs"][sel_idx]["type"])), 0))
+			roof_format_opt.select(maxi(MapData.ROOF_FORMATS.keys().find(MapData.roof_format(data["roofs"][sel_idx])), 0))
 		"wall":
 			wall_width.set_value_no_signal(data["walls"][sel_idx]["width"])
 			wall_style_opt.select(maxi(MapData.WALL_STYLE_ORDER.find(data["walls"][sel_idx].get("style", "wall")), 0))
@@ -1671,6 +2024,14 @@ func _sync_ui() -> void:
 			var o: Dictionary = data["openings"][sel_idx]
 			opening_kind_opt.select(maxi(MapData.OPENING_KINDS.keys().find(o["kind"]), 0))
 			opening_width.set_value_no_signal(o["width"])
+			opening_flip_check.set_pressed_no_signal(bool(o.get("flip", false)))
+			opening_flip_check.disabled = str(o["kind"]) != "door"  # batwings and windows have no single hinge
+		"stairs":
+			var stp: Dictionary = data["stairs"][sel_idx]
+			stairs_from_opt.select(MapData.level_of(stp))
+			stairs_to_opt.select(clampi(int(stp["to"]), 0, 2))
+			stairs_width.set_value_no_signal(float(stp["width"]))
+			stairs_depth.set_value_no_signal(float(stp["depth"]))
 	_ui_lock = false
 	sel_bar.visible = sel_kind != ""
 	_update_clip_buttons()
@@ -1695,6 +2056,13 @@ func _update_light_box() -> void:
 		_update_prop_loot_row()
 	if opening_bar != null:
 		opening_bar.visible = sel_kind == "opening" or cur_tool == Tool.OPENING
+		if sel_kind != "opening":
+			opening_flip_check.disabled = false  # Door tool: the setting is for the next door placed
+	if stairs_bar != null:
+		stairs_bar.visible = sel_kind == "stairs" or cur_tool == Tool.STAIRS
+		stairs_from_opt.disabled = sel_kind != "stairs"
+		if sel_kind != "stairs":
+			stairs_from_opt.select(cur_level)  # new stairs start on the level being edited
 	if animal_bar != null:
 		animal_bar.visible = sel_kind == "animal" or cur_tool == Tool.ANIMAL
 		animal_aggro_panel.visible = animal_bar.visible
@@ -2273,6 +2641,8 @@ func _on_mouse_motion(e: InputEventMouseMotion) -> void:
 				drag_orig_pos = data["npcs"][sel_idx]["pos"]
 			"opening":
 				drag_orig_pos = data["openings"][sel_idx]["pos"]
+			"stairs":
+				drag_orig_pos = data["stairs"][sel_idx]["pos"]
 		drag = "move" if drag == "move_pending" else "vertex"
 	var pos := _mw()
 	if drag == "move":
@@ -2372,6 +2742,11 @@ func _on_key(e: InputEventKey) -> void:
 			_set_tool(Tool.OPENING)
 		KEY_H:
 			_set_tool(Tool.ROOF)
+		KEY_I:
+			_set_tool(Tool.STAIRS)
+		KEY_0, KEY_1, KEY_2:
+			if not ctrl:
+				_set_level(e.keycode - KEY_0)
 
 
 func _left_press(e: InputEventMouseButton) -> void:
@@ -2398,9 +2773,12 @@ func _left_press(e: InputEventMouseButton) -> void:
 				_place_animal(sp)
 		Tool.OPENING:
 			_place_opening(pos)
+		Tool.STAIRS:
+			_place_stairs(sp)
 		Tool.SPAWN:
 			push_undo()
 			data["spawn"] = sp
+			data["spawn_level"] = cur_level  # the player starts on the level being edited
 
 
 func _left_release() -> void:
@@ -2495,6 +2873,8 @@ func _select_press(pos: Vector2, dbl: bool) -> void:
 			drag_orig_pos = data["npcs"][sel_idx]["pos"]
 		"opening":
 			drag_orig_pos = data["openings"][sel_idx]["pos"]
+		"stairs":
+			drag_orig_pos = data["stairs"][sel_idx]["pos"]
 
 
 ## Moves the selection with the cursor. Follows the mouse exactly while dragging;
@@ -2512,7 +2892,7 @@ func _do_move(pos: Vector2, snap: bool = false) -> void:
 			"polygon", "roof", "wall":
 				if drag_orig_points.size() > 0:
 					delta = _snap(drag_orig_points[0] + delta) - drag_orig_points[0]
-			"prop", "light", "npc", "animal":
+			"prop", "light", "npc", "animal", "stairs":
 				delta = _snap(drag_orig_pos + delta) - drag_orig_pos
 	match sel_kind:
 		"polygon", "roof", "wall":
@@ -2541,6 +2921,9 @@ func _do_move(pos: Vector2, snap: bool = false) -> void:
 				o["rot"] = s["rot"]
 				o["thick"] = s["thick"]
 			renderer.rebuild_openings()
+		"stairs":
+			data["stairs"][sel_idx]["pos"] = drag_orig_pos + delta
+			renderer.rebuild_stairs()
 		"npc":
 			# The patrol area travels with the NPC.
 			var moved := PackedVector2Array()
@@ -2576,7 +2959,7 @@ func _finish_path(closed: bool) -> void:
 		if pts.size() < 3:
 			return
 		push_undo()
-		data["polygons"].append(MapData.new_poly(_terrain_key(), pts))
+		data["polygons"].append(_stamp(MapData.new_poly(_terrain_key(), pts)))
 		renderer.rebuild_terrain()
 		_select("polygon", data["polygons"].size() - 1)
 	elif cur_tool == Tool.DESTINATION:
@@ -2586,21 +2969,21 @@ func _finish_path(closed: bool) -> void:
 		var dest := MapData.new_poly("destination", pts)
 		dest["coins"] = int(dest_coins_spin.value)
 		dest["bounties"] = dest_bounty_check.button_pressed
-		data["polygons"].append(dest)
+		data["polygons"].append(_stamp(dest))
 		renderer.rebuild_terrain()
 		_select("polygon", data["polygons"].size() - 1)
 	elif cur_tool == Tool.ROOF:
 		if pts.size() < 3:
 			return
 		push_undo()
-		data["roofs"].append(MapData.new_roof(_roof_key(), pts))
+		data["roofs"].append(_stamp(MapData.new_roof(_roof_key(), pts, _roof_format())))
 		renderer.rebuild_roofs()
 		_select("roof", data["roofs"].size() - 1)
 	elif cur_tool == Tool.WALL:
 		if pts.size() < 2:
 			return
 		push_undo()
-		data["walls"].append(MapData.new_wall(pts, closed and pts.size() >= 3, wall_width.value, _wall_style()))
+		data["walls"].append(_stamp(MapData.new_wall(pts, closed and pts.size() >= 3, wall_width.value, _wall_style())))
 		renderer.rebuild_walls()
 		_select("wall", data["walls"].size() - 1)
 
@@ -2623,7 +3006,7 @@ func _place_prop(p: Vector2) -> void:
 		new_pr["opacity"] = opacity_slider.value
 	if _tool_prop_emits_light():  # use the light controls' values for this prop
 		new_pr["light"] = {"radius": radius_slider.value, "color": light_color.color, "energy": energy_slider.value, "flicker": flicker_check.button_pressed, "npc_shadow": npc_shadow_check.button_pressed}
-	data["props"].append(new_pr)
+	data["props"].append(_stamp(new_pr))
 	renderer.rebuild_props()
 	renderer.rebuild_lights()
 	_select("prop", data["props"].size() - 1)
@@ -2631,7 +3014,7 @@ func _place_prop(p: Vector2) -> void:
 
 func _place_light(p: Vector2) -> void:
 	push_undo()
-	data["lights"].append(MapData.new_light(p, radius_slider.value, light_color.color, energy_slider.value, flicker_check.button_pressed, npc_shadow_check.button_pressed))
+	data["lights"].append(_stamp(MapData.new_light(p, radius_slider.value, light_color.color, energy_slider.value, flicker_check.button_pressed, npc_shadow_check.button_pressed)))
 	renderer.rebuild_lights()
 	_select("light", data["lights"].size() - 1)
 
@@ -2645,6 +3028,7 @@ func _place_npc(p: Vector2) -> void:
 		MapData.NPC_DISPOSITIONS.keys()[maxi(npc_disp_opt.selected, 0)],
 		PackedVector2Array(), npc_head_opt.selected - 1))
 	var placed: Dictionary = data["npcs"][data["npcs"].size() - 1]
+	_stamp(placed)
 	placed["hp"] = int(npc_hp_spin.value)
 	placed["xp"] = int(npc_xp_spin.value)
 	placed["actions"] = int(npc_actions_spin.value)
@@ -2658,7 +3042,7 @@ func _place_npc(p: Vector2) -> void:
 	_select("npc", data["npcs"].size() - 1)
 
 
-const KIND_KEYS := {"polygon": "polygons", "roof": "roofs", "wall": "walls", "prop": "props", "light": "lights", "npc": "npcs", "animal": "animals", "opening": "openings"}
+const KIND_KEYS := {"polygon": "polygons", "roof": "roofs", "wall": "walls", "prop": "props", "light": "lights", "npc": "npcs", "animal": "animals", "opening": "openings", "stairs": "stairs"}
 
 
 func _copy_selected() -> void:
@@ -2694,6 +3078,8 @@ func _paste(at_cursor: bool) -> void:
 	for e in items:
 		var kind: String = e[0]
 		var item := _translated(kind, e[1], delta)
+		if kind != "stairs":
+			item["level"] = cur_level  # pasting onto another level copies the objects there
 		var g := int(item.get("group", 0))
 		if items.size() == 1:
 			item.erase("group")  # a lone copy of a group member is just a plain object
@@ -2854,6 +3240,8 @@ func _objects_in_rect(r: Rect2) -> Array:
 		var arr: Array = data[KIND_KEYS[k]]
 		for i in arr.size():
 			var item: Dictionary = arr[i]
+			if (not MapData.stairs_on(item, cur_level)) if k == "stairs" else (not _on_level(item)):
+				continue  # only the level being edited can be selected
 			var inside := true
 			if k == "polygon" or k == "roof" or k == "wall":
 				var pts: PackedVector2Array = item["points"]
@@ -2915,7 +3303,7 @@ func _rotate_selected(angle: float) -> void:
 	for e in list:
 		items.append([e[0], data[KIND_KEYS[e[0]]][e[1]]])
 	var c := _items_bounds(items).get_center()
-	if list.size() == 1 and (list[0][0] == "prop" or list[0][0] == "opening" or list[0][0] == "light" or list[0][0] == "npc" or list[0][0] == "animal"):
+	if list.size() == 1 and (list[0][0] == "prop" or list[0][0] == "opening" or list[0][0] == "stairs" or list[0][0] == "light" or list[0][0] == "npc" or list[0][0] == "animal"):
 		c = data[KIND_KEYS[list[0][0]]][list[0][1]]["pos"]  # a single object turns on the spot
 	push_undo("rotate")  # holding Q / E (key repeat) makes one undo step, not dozens
 	for e in list:
@@ -2944,7 +3332,7 @@ func _rotated_item(kind: String, item: Dictionary, c: Vector2, angle: float) -> 
 		"animal":
 			out["pos"] = c + (item["pos"] - c).rotated(angle)
 			out["patrol"] = _rotated_pts(item.get("patrol", PackedVector2Array()), c, angle)
-		"prop", "opening":
+		"prop", "opening", "stairs":
 			out["pos"] = c + (item["pos"] - c).rotated(angle)
 			out["rot"] = wrapf(float(item["rot"]) + angle, -PI, PI)
 		_:
@@ -3054,14 +3442,18 @@ func _delete_selected() -> void:
 
 
 func _reorder(dir: int) -> void:
-	if sel_kind == "" or sel_kind == "multi" or sel_kind == "light" or sel_kind == "npc" or sel_kind == "animal" or sel_kind == "opening":
+	if sel_kind == "" or sel_kind == "multi" or sel_kind == "light" or sel_kind == "npc" or sel_kind == "animal" or sel_kind == "opening" or sel_kind == "stairs":
 		return
 	if sel_kind == "polygon" or sel_kind == "wall":
 		_reorder_terrain(dir)  # polygons and walls share one draw order
 		return
 	var key := {"polygon": "polygons", "roof": "roofs", "wall": "walls", "prop": "props"}[sel_kind] as String
 	var arr: Array = data[key]
+	# Order is per level: swap with the next object on the same level, skipping other levels' objects.
+	var lvl := MapData.level_of(arr[sel_idx])
 	var j := sel_idx + dir
+	while j >= 0 and j < arr.size() and MapData.level_of(arr[j]) != lvl:
+		j += dir
 	if j < 0 or j >= arr.size():
 		return
 	push_undo()
@@ -3081,8 +3473,14 @@ func _reorder_terrain(dir: int) -> void:
 		if seq[i][0] == sel_kind and seq[i][1] == sel_idx:
 			pos = i
 			break
+	if pos < 0:
+		return
+	# Order is per level: move past the next polygon / wall on the same level, ignoring other levels.
+	var lvl := MapData.level_of(data[KIND_KEYS[sel_kind]][sel_idx])
 	var j := pos + dir
-	if pos < 0 or j < 0 or j >= seq.size():
+	while j >= 0 and j < seq.size() and MapData.level_of(data[KIND_KEYS[seq[j][0]]][seq[j][1]]) != lvl:
+		j += dir
+	if j < 0 or j >= seq.size():
 		return
 	push_undo()
 	var tmp: Array = seq[pos]
@@ -3162,7 +3560,7 @@ func _on_file_selected(path: String) -> void:
 
 func _play() -> void:
 	MapData.working = data
-	get_tree().change_scene_to_file("res://scenes/game_view.tscn")
+	LoadingSpinner.change_scene(self, "res://scenes/game_view.tscn", "Loading map...")
 
 
 func _to_menu() -> void:
@@ -3197,12 +3595,14 @@ func draw_overlay(o: Node2D) -> void:
 
 	# Light markers and spawn
 	for l in data["lights"]:
+		if not _on_level(l):
+			continue
 		o.draw_circle(l["pos"], 6.0 / z, Color(1, 0.9, 0.4, 0.9))
 		o.draw_arc(l["pos"], 9.0 / z, 0.0, TAU, 16, Color(0, 0, 0, 0.8), lw)
 	# NPC patrol areas
 	for n in data["npcs"]:
 		var patrol: PackedVector2Array = n["patrol"]
-		if patrol.size() < 3:
+		if patrol.size() < 3 or not _on_level(n):
 			continue
 		var pcol := Color(0.9, 0.3, 0.3) if n["disposition"] == "hostile" else Color(0.3, 0.85, 0.4)
 		if not Geometry2D.triangulate_polygon(patrol).is_empty():
@@ -3212,7 +3612,7 @@ func draw_overlay(o: Node2D) -> void:
 	# Animal patrol areas
 	for an in data["animals"]:
 		var apatrol: PackedVector2Array = an.get("patrol", PackedVector2Array())
-		if apatrol.size() < 3:
+		if apatrol.size() < 3 or not _on_level(an):
 			continue
 		var acol := Color(0.9, 0.3, 0.3) if an["disposition"] == "hostile" else Color(0.3, 0.85, 0.4)
 		if not Geometry2D.triangulate_polygon(apatrol).is_empty():
@@ -3220,10 +3620,15 @@ func draw_overlay(o: Node2D) -> void:
 		o.draw_polyline(apatrol + PackedVector2Array([apatrol[0]]), Color(acol, 0.8), lw)
 		o.draw_dashed_line(an["pos"], apatrol[0], Color(acol, 0.4), lw, 6.0 / z)
 	var sp: Vector2 = data["spawn"]
-	o.draw_circle(sp, 10.0 / z, Color(0.2, 1.0, 0.4, 0.35))
-	o.draw_arc(sp, 10.0 / z, 0.0, TAU, 20, Color(0.2, 1.0, 0.4), 2.0 / z)
-	o.draw_line(sp + Vector2(-6, 0) / z, sp + Vector2(6, 0) / z, Color(0.2, 1.0, 0.4), lw)
-	o.draw_line(sp + Vector2(0, -6) / z, sp + Vector2(0, 6) / z, Color(0.2, 1.0, 0.4), lw)
+	var spawn_here := int(data.get("spawn_level", MapData.LEVEL_GROUND)) == cur_level
+	var scol := Color(0.2, 1.0, 0.4, 1.0 if spawn_here else 0.3)  # faint when the player starts on another level
+	o.draw_circle(sp, 10.0 / z, Color(scol, 0.35 if spawn_here else 0.12))
+	o.draw_arc(sp, 10.0 / z, 0.0, TAU, 20, scol, 2.0 / z)
+	o.draw_line(sp + Vector2(-6, 0) / z, sp + Vector2(6, 0) / z, scol, lw)
+	o.draw_line(sp + Vector2(0, -6) / z, sp + Vector2(0, 6) / z, scol, lw)
+	if not spawn_here:
+		o.draw_string(ThemeDB.fallback_font, sp + Vector2(-34, -16) / z, "Start: %s" % str(MapData.LEVEL_NAMES[clampi(int(data.get("spawn_level", 1)), 0, 2)]),
+				HORIZONTAL_ALIGNMENT_LEFT, -1, int(12.0 / z), Color(0.2, 1.0, 0.4, 0.6))
 
 	_draw_selection(o, z, lw)
 
@@ -3255,6 +3660,11 @@ func draw_overlay(o: Node2D) -> void:
 			o.draw_arc(mouse, radius_slider.value, 0.0, TAU, 48, Color(1, 0.85, 0.4, 0.5), lw)
 		Tool.POLYGON, Tool.WALL, Tool.ROOF, Tool.DESTINATION:
 			o.draw_circle(mouse, 3.0 / z, sel_col)
+		Tool.STAIRS:
+			var ghost_st := MapData.new_stairs(mouse, 0.0, cur_level, stairs_to_opt.selected, stairs_width.value, stairs_depth.value)
+			var stc := _stairs_corners(ghost_st)
+			stc.append(stc[0])
+			o.draw_polyline(stc, Color(0.4, 1.0, 0.5, 0.9), 2.0 / z)
 		Tool.OPENING:
 			# Preview where the opening will land (snapped onto the nearest wall).
 			var raw := _mw()
@@ -3358,6 +3768,12 @@ func _draw_selection_outline(o: Node2D, z: float, lw: float, handles: bool = fal
 			var oc := _opening_corners(data["openings"][sel_idx], 3.0)
 			oc.append(oc[0])
 			o.draw_polyline(oc, col, 2.0 / z)
+		"stairs":
+			if sel_idx >= data["stairs"].size():
+				return
+			var sc := _stairs_corners(data["stairs"][sel_idx], 3.0)
+			sc.append(sc[0])
+			o.draw_polyline(sc, col, 2.0 / z)
 		"npc":
 			if sel_idx >= data["npcs"].size():
 				return

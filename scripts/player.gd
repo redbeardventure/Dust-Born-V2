@@ -266,6 +266,7 @@ const CLICK_RADIUS := 32.0  # how close (px, one tile) a click must land to an N
 
 
 func _ready() -> void:
+	z_index = MapRenderer.level_z(level)
 	# Top-down: no floor/gravity. The default "grounded" mode treats walls and props as slopes and
 	# snaps to a floor, which makes the character hop and bounce along obstacles.
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
@@ -1583,7 +1584,7 @@ func _hostile_npcs() -> Array:
 	var out: Array = []
 	for n in get_tree().get_nodes_in_group("npcs"):
 		var npc := n as Node2D
-		if npc != null and is_instance_valid(npc) and not npc.is_queued_for_deletion() \
+		if npc != null and is_instance_valid(npc) and not npc.is_queued_for_deletion() and not bool(npc.get("off_level")) \
 				and int(npc.get("hp")) > 0 and npc.get("disposition") == "hostile":
 			out.append(npc)
 	return out
@@ -1621,7 +1622,7 @@ func _refresh_spots() -> void:
 			_try_add_spot(spot, npc, "behind", 0.0, "Sneak behind " + npc.npc_name, reach)
 	for n in get_tree().get_nodes_in_group("props"):
 		var prop := n as PropNode
-		if prop == null or prop.is_queued_for_deletion() or prop.defence() <= 0.0:
+		if prop == null or prop.is_queued_for_deletion() or prop.defence() <= 0.0 or prop.level != level:
 			continue
 		var foe := _nearest_to(threats, prop.global_position)
 		var away := prop.global_position - foe.global_position
@@ -1995,7 +1996,29 @@ func _opening_at(p: Vector2) -> Node2D:
 	for n in get_tree().get_nodes_in_group("openings"):
 		if n.call("hit_test", p):
 			return n
+	for n in get_tree().get_nodes_in_group("stairs"):  # stairs are selected like doors: walk up to them
+		if n.call("hit_test", p):
+			return n
 	return null
+
+
+## Level the player is on (0 basement, 1 ground floor, 2 second floor). Only this level's walls,
+## props and doors block movement; see MapRenderer.set_level.
+var level := 1
+
+
+## Called after the map switched levels (stairs): drops anything that belonged to the old level and
+## re-reads which cells can be walked on.
+func set_level(new_level: int) -> void:
+	level = new_level
+	z_index = MapRenderer.level_z(new_level)  # draws with the props of its level
+	set_interact(null)
+	_clear_path()
+	_pending_target = null
+	_punch_chase = null
+	if is_instance_valid(target) and bool(target.get("off_level")):
+		set_target(null)
+	_build_grid()  # walls and props of the old level no longer block; the new level's do
 
 
 ## Barrel or crate under `p` (targetable like an NPC).
@@ -2070,7 +2093,7 @@ func cycle_target() -> void:
 	var list: Array = []
 	for g in ["npcs", "containers"]:
 		for n in get_tree().get_nodes_in_group(g):
-			if is_instance_valid(n) and global_position.distance_to(n.global_position) <= _target_range(n):
+			if is_instance_valid(n) and not bool(n.get("off_level")) and global_position.distance_to(n.global_position) <= _target_range(n):
 				list.append(n)
 	if list.is_empty():
 		set_target(null)
@@ -2100,7 +2123,7 @@ func hostile_targets() -> Array:
 			in_fight.append(e["node"])
 	var list: Array = []
 	for n in get_tree().get_nodes_in_group("npcs"):
-		if not is_instance_valid(n) or n.is_queued_for_deletion() or int(n.get("hp")) <= 0:
+		if not is_instance_valid(n) or n.is_queued_for_deletion() or int(n.get("hp")) <= 0 or bool(n.get("off_level")):
 			continue
 		if n.get("disposition") != "hostile":
 			continue
@@ -2212,7 +2235,7 @@ func _update_auto_target() -> void:
 	var rend := get_tree().get_first_node_in_group("map_renderer") as MapRenderer
 	for n in get_tree().get_nodes_in_group("npcs"):
 		var npc := n as Node2D
-		if npc == null or not is_instance_valid(npc) or npc.is_queued_for_deletion() \
+		if npc == null or not is_instance_valid(npc) or npc.is_queued_for_deletion() or bool(npc.get("off_level")) \
 				or int(npc.get("hp")) <= 0 or npc.get("disposition") != "hostile" or _auto_skip.has(npc):
 			continue
 		if rend != null and rend.is_unexplored_building(npc.global_position):
@@ -2237,6 +2260,8 @@ func _npc_at(p: Vector2) -> Node2D:
 	var best: Node2D = null
 	var best_d := CLICK_RADIUS
 	for n in get_tree().get_nodes_in_group("npcs"):
+		if bool(n.get("off_level")):
+			continue  # hidden: on a floor this level can't see
 		var d: float = p.distance_to(n.global_position)
 		if d < best_d:
 			best_d = d
@@ -2253,7 +2278,7 @@ func _on_target_defeated(npc: Node) -> void:
 func _update_target() -> void:
 	if not is_instance_valid(target):
 		target = null  # also covers a freed reference, which isn't == null
-	elif target.is_queued_for_deletion() or global_position.distance_to(target.global_position) > _target_range(target):
+	elif target.is_queued_for_deletion() or bool(target.get("off_level")) or global_position.distance_to(target.global_position) > _target_range(target):
 		set_target(null)
 	_reticle.visible = target != null
 	if target != null:

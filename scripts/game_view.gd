@@ -43,6 +43,9 @@ var _bounty_total := 0     # bounty NPCs on the map when play-test started
 var _saw_hostile := false  # (maps without bounties) a hostile NPC has been alive at some point
 var _game_over := false
 var _destinations: Array = []  # map polygons of type "destination": {points, coins?, bounties?}
+var _changing_level := false
+var _level_fade: ColorRect  # black flash over the game while changing level
+var _stairs_note_until := 0  # Time.get_ticks_msec() before which the "no stairs in a fight" hint stays quiet
 var _dest_hint_until := 0      # Time.get_ticks_msec() before which the "can't leave yet" hint stays quiet
 var _win_title := ""           # overrides the victory heading (set for destination wins)
 const COMBAT_FONT := 10  # font size in the compact combat box
@@ -80,7 +83,7 @@ func _process(delta: float) -> void:
 	renderer.update_canopy_fade(player.position, delta)
 	renderer.update_roof_fade(player.position, delta)
 	for op in get_tree().get_nodes_in_group("openings"):
-		(op as OpeningNode).update_badge(player.global_position)
+		(op as OpeningNode).update_badge(player.global_position, player.level)
 	_update_ammo()
 	_update_combat_status()
 	_update_combat_cards()
@@ -154,6 +157,98 @@ func _process(delta: float) -> void:
 	else:
 		door_prompt.text = "Closed door nearby"
 	_update_door_buttons(door)
+	_update_stairs()
+
+
+# ---------------------------------------------------------------- levels (stairs)
+
+## Stairs work by direction, so they can't be used by accident. The steps climb toward the
+## stairs' top end (local -y). From the lower of its two levels you go up by walking onto the steps
+## and up them to the top end; from the upper level you walk onto them at the top and down to the
+## bottom end. Crossing the steps sideways, stepping on and back off, or standing on them does
+## nothing. You arrive just off the far end, facing away, so you never bounce straight back.
+const STAIRS_END_ZONE := 0.22  # last part of the flight (fraction of its length) that takes you through
+const STAIRS_MIN_TRAVEL := 0.45  # how much of the flight you must have walked along it first
+const STAIRS_ARRIVE_GAP := 16.0  # px past the end of the flight where the player arrives
+
+var _stairs_on: StairsNode = null  # the stairwell the player is standing on
+var _stairs_entry_y := 0.0  # where along it (local y) they stepped on
+
+
+func _update_stairs() -> void:
+	if _changing_level or player == null or renderer == null:
+		return
+	var on: StairsNode = null
+	var near: StairsNode = null
+	for s in renderer.stairs_here():
+		var st := s as StairsNode
+		if st.contains(player.global_position, 2.0):
+			on = st
+			break
+		if near == null and st.contains(player.global_position, -40.0):
+			near = st
+	if on != _stairs_on:
+		_stairs_on = on  # stepped onto (or off) a stairwell: remember where they got on
+		if on != null:
+			_stairs_entry_y = on.to_local(player.global_position).y
+	if on == null:
+		if near != null and door_prompt != null and door_prompt.text == "":
+			door_prompt.text = _stairs_text(near)
+		return
+	if door_prompt != null and door_prompt.text == "":
+		door_prompt.text = _stairs_text(on)
+	var up := on.destination(renderer.current_level) > renderer.current_level
+	var half := on.thick * 0.5
+	var y := on.to_local(player.global_position).y
+	# Going up = toward -y; going down = toward +y. Through only at the far end, after walking along.
+	var at_end := y <= -half + on.thick * STAIRS_END_ZONE if up else y >= half - on.thick * STAIRS_END_ZONE
+	var travelled := (_stairs_entry_y - y) if up else (y - _stairs_entry_y)
+	if not at_end or travelled < on.thick * STAIRS_MIN_TRAVEL:
+		return
+	if combat != null and combat.active:
+		if Time.get_ticks_msec() > _stairs_note_until:
+			_stairs_note_until = Time.get_ticks_msec() + 2000
+			_flash_message("Can't use the stairs in a fight")
+		return
+	_take_stairs(on)
+
+
+func _stairs_text(st: StairsNode) -> String:
+	var dest := st.destination(renderer.current_level)
+	return "Stairs %s to the %s" % ["up" if dest > renderer.current_level else "down", MapData.LEVEL_NAMES[dest].to_lower()]
+
+
+## Fades out, switches the map and the player to the level at the other end, fades back in.
+func _take_stairs(st: StairsNode) -> void:
+	var dest := st.destination(renderer.current_level)
+	var up := dest > renderer.current_level
+	_changing_level = true
+	player.set_interact(null)
+	# Arrive just past the end of the flight you climbed toward (top when going up, bottom when
+	# going down), off the steps, so you are on the new floor and can't trigger them again at once.
+	var end_y := -(st.thick * 0.5 + STAIRS_ARRIVE_GAP) if up else st.thick * 0.5 + STAIRS_ARRIVE_GAP
+	var arrive := st.to_global(Vector2(0, end_y))
+	var face := (arrive - st.global_position).normalized()
+	var tw := create_tween()
+	tw.tween_property(_level_fade, "color:a", 1.0, 0.15)
+	tw.tween_callback(func() -> void:
+		player.position = arrive
+		player.velocity = Vector2.ZERO
+		if face != Vector2.ZERO:
+			player.facing = face
+		_stairs_on = null
+		_set_level(dest)
+		_flash_message("%s the stairs to the %s" % ["Up" if up else "Down", MapData.LEVEL_NAMES[dest].to_lower()]))
+	tw.tween_property(_level_fade, "color:a", 0.0, 0.25)
+	tw.tween_callback(func() -> void: _changing_level = false)
+
+
+## Puts the map, the player and the minimap on `lvl`.
+func _set_level(lvl: int) -> void:
+	renderer.set_level(lvl)
+	player.set_level(lvl)
+	if _minimap is Minimap:
+		(_minimap as Minimap).set_level(lvl)
 
 
 ## The door the Open / Kick / Close buttons act on: a selected door the player has walked up to,
@@ -202,6 +297,8 @@ func _reachable_container() -> PropNode:
 
 ## Close enough to a crate to open it by hand.
 func _crate_in_reach(crate: PropNode) -> bool:
+	if crate.level != MapRenderer.active_level or crate.off_level:
+		return false  # on another floor
 	return player.global_position.distance_to(crate.global_position) <= crate._radius() + 30.0
 
 
@@ -405,6 +502,8 @@ func _ready() -> void:
 	renderer = MapRenderer.new()
 	renderer.physics_enabled = true
 	add_child(renderer)
+	var start_level := clampi(int(data.get("spawn_level", MapData.LEVEL_GROUND)), MapData.LEVEL_BASEMENT, MapData.LEVEL_UPPER)
+	renderer.current_level = start_level
 	renderer.build(data)
 	_bounty_total = get_tree().get_nodes_in_group("bounty").size()
 	for p in data["polygons"]:
@@ -414,6 +513,7 @@ func _ready() -> void:
 	player = Player.new()
 	player.map_size = data["size"]
 	player.position = data["spawn"]
+	player.level = start_level
 	add_child(player)
 
 	var vulture := VultureShadow.new()
@@ -422,6 +522,11 @@ func _ready() -> void:
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	_level_fade = ColorRect.new()  # flashes black while the stairs switch level (under the HUD)
+	_level_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_level_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_level_fade.color = Color(0, 0, 0, 0)
+	layer.add_child(_level_fade)
 	door_prompt = Label.new()
 	door_prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	door_prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -455,6 +560,7 @@ func _ready() -> void:
 	_build_hand(layer)
 	_build_hat_picker(layer)
 	_minimap = Minimap.create(data)  # overview map, top-right
+	(_minimap as Minimap).set_level(start_level)
 	layer.add_child(_minimap)
 	_build_weapon_bar(layer)
 	_build_action_bar(layer)
@@ -540,11 +646,11 @@ func _ambush_from_kick(door: OpeningNode) -> void:
 	var surprised: Array = []
 	for roof in MapData.working.get("roofs", []):
 		var pts: PackedVector2Array = roof["points"]
-		if pts.size() < 3 or not _door_on_roof(door.global_position, pts):
+		if pts.size() < 3 or MapData.level_of(roof) != door.level or not _door_on_roof(door.global_position, pts):
 			continue
 		for n in get_tree().get_nodes_in_group("npcs"):
 			var npc := n as NpcNode
-			if npc != null and npc.hp > 0 and npc.disposition == "hostile" and not surprised.has(npc) \
+			if npc != null and npc.hp > 0 and npc.level == door.level and npc.disposition == "hostile" and not surprised.has(npc) \
 					and Geometry2D.is_point_in_polygon(npc.global_position, pts):
 				surprised.append(npc)
 	if surprised.is_empty():
@@ -729,7 +835,7 @@ func _show_game_over(why: String) -> void:
 			CountryMap.open_map_screen = true
 			get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 		else:
-			get_tree().change_scene_to_file("res://scenes/map_editor.tscn"))
+			LoadingSpinner.change_scene(self, "res://scenes/map_editor.tscn", "Opening map editor..."))
 	row.add_child(back)
 	get_tree().paused = true  # the world stops; only the buttons above still work
 
@@ -1407,7 +1513,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
-				get_tree().change_scene_to_file("res://scenes/map_editor.tscn")
+				LoadingSpinner.change_scene(self, "res://scenes/map_editor.tscn", "Opening map editor...")
 			KEY_F3:  # debug: show / hide NPC field of view
 				NpcNode.show_fov = not NpcNode.show_fov
 				for n in get_tree().get_nodes_in_group("npcs"):

@@ -60,7 +60,7 @@ func _ready() -> void:
 	_big_button(row, "Play", _show_maps)
 	if not _is_mobile():
 		_big_button(row, "Map Editor", func() -> void:
-			get_tree().change_scene_to_file("res://scenes/map_editor.tscn"))
+			LoadingSpinner.change_scene(self, "res://scenes/map_editor.tscn", "Opening map editor..."))
 		_big_button(row, "Country Map Editor", func() -> void:
 			get_tree().change_scene_to_file("res://scenes/country_map_editor.tscn"))
 	_big_button(row, "Quit", func() -> void: get_tree().quit())
@@ -376,4 +376,4 @@ func _play() -> void:
 	Loadout.gold = Loadout.START_GOLD
 	Loadout.weapons = []
 	MapData.ensure_loaded()
-	get_tree().change_scene_to_file("res://scenes/game_view.tscn")
+	LoadingSpinner.change_scene(self, "res://scenes/game_view.tscn", "Loading map...")

@@ -25,6 +25,10 @@ var head := -1  # index into head_art.gd, -1 = no hat/hair
 var bounty := false
 var patrol := PackedVector2Array()
 var animate := false
+## MapData level this character is on, and whether it is hidden from the player's level (set by
+## MapRenderer). A hidden character can't see, hear, be targeted or be hit.
+var level := 1
+var off_level := false
 var hp := MAX_HP
 var max_hp := MAX_HP  # set from the map (the editor's Health field)
 var move_tiles := MapData.DEFAULT_NPC_SPEED  # "Speed": tiles it can move in one action (editor field)
@@ -66,6 +70,7 @@ var _reloading := 0.0  # seconds of reload left, for the "reloading" indicator
 
 
 func _ready() -> void:
+	z_index = MapRenderer.level_z(level)  # draws with the props of its level
 	_rng.randomize()
 	_target = position
 	_post = position
@@ -104,6 +109,8 @@ func _process(delta: float) -> void:
 		_daze_t += delta
 		queue_redraw()
 		return  # stunned: no wandering
+	if level != MapRenderer.active_level:
+		return  # on another floor: stays where it is until the player comes to its level
 	if guard:
 		# Never wanders. Holds its post direction unless it is fighting the player (engaged in
 		# real time, or alerted in a turn-based fight) or still looking at a shot that just missed.
@@ -173,8 +180,9 @@ func _physics_process(delta: float) -> void:
 	var foe := _visible_foe()
 	if foe == null:
 		# Out of range or out of sight: chase the player (leaving the patrol area if need be), or
-		# walk back to the patrol area once they got away.
-		if not _update_hunt(delta):
+		# walk back to the patrol area once they got away. (Never on another floor: only this
+		# level's walls are solid, so it would walk through them.)
+		if level != MapRenderer.active_level or not _update_hunt(delta):
 			_engaged = false
 		return
 	_returning = false
@@ -319,7 +327,7 @@ const YELL_RANGE := HEARING_RANGE * 2.0
 var yelled := false
 
 func hears(p: Vector2) -> bool:
-	return hp > 0 and global_position.distance_to(p) <= HEARING_RANGE
+	return hp > 0 and not off_level and global_position.distance_to(p) <= HEARING_RANGE
 
 
 ## Starts turning to face `p` (e.g. toward where a shot came from).
@@ -361,7 +369,7 @@ func sight_mask() -> int:
 ## `foe` is within `max_dist` and nothing solid (walls, props, closed doors) is in between.
 ## `over_low` = look over low props even outside combat (the player starting a fight from cover).
 func can_see(foe: Node2D, max_dist: float, over_low := false) -> bool:
-	if hp <= 0 or not is_instance_valid(foe) or global_position.distance_to(foe.global_position) > max_dist:
+	if off_level or hp <= 0 or not is_instance_valid(foe) or global_position.distance_to(foe.global_position) > max_dist:
 		return false
 	var hit := _sight_ray(global_position, foe.global_position, SIGHT_MASK if over_low else sight_mask())
 	return hit.is_empty() or hit["collider"] == foe
@@ -541,6 +549,7 @@ func take_combat_turn(foe: Node2D) -> void:
 	if to.length() > 0.5:
 		_aim = to.normalized()
 	queue_redraw()
+	var other_floor := level != MapRenderer.active_level  # can shoot across floors, but not walk or punch
 	if Weapons.is_ranged(weapon):
 		var w: Dictionary = Weapons.RANGED[weapon]
 		if _ammo < 0:
@@ -554,8 +563,10 @@ func take_combat_turn(foe: Node2D) -> void:
 					Weapons.spread_mul_at(weapon, to.length()))
 			_ammo -= 1
 			return
-	elif to.length() <= PUNCH_RANGE and foe.has_method("take_damage"):
+	elif to.length() <= PUNCH_RANGE and foe.has_method("take_damage") and not other_floor:
 		foe.call("take_damage", PUNCH_DAMAGE, self)
+		return
+	if other_floor:
 		return
 	# Armed, but a wall hides the player: it still knows where they are, so it moves to where it
 	# can see them (it fires on a later turn).
@@ -631,6 +642,8 @@ var _scan_sign := 1.0    # which way an NPC without a patrol keeps looking aroun
 func idle_step() -> float:
 	if hp <= 0:
 		return 0.0
+	if level != MapRenderer.active_level:
+		return 0.0  # the other floor's walls aren't solid from here: stay put
 	if guard:
 		_aim = guard_vec()  # a guard holds its post and its direction
 		return 0.3
@@ -659,7 +672,7 @@ func idle_step() -> float:
 
 ## The player, if this NPC is hostile, has a ranged weapon, and the player is in range and in sight.
 func _visible_foe() -> Node2D:
-	if disposition != "hostile" or not Weapons.is_ranged(weapon) or hp <= 0:
+	if off_level or disposition != "hostile" or not Weapons.is_ranged(weapon) or hp <= 0:
 		return null
 	var foe := get_tree().get_first_node_in_group("player") as Node2D
 	if foe == null:
@@ -735,13 +748,13 @@ func _draw() -> void:
 		_draw_fov()
 	if guard and not animate:
 		_draw_guard_marker()
-	draw_circle(Vector2(3, 4), 11.0, MapData.shadow_color(0.3))
-	draw_circle(Vector2.ZERO, 10.0, col)
-	draw_arc(Vector2.ZERO, 10.0, 0.0, TAU, 20, Color("101820"), 2.0)
+	draw_circle(Vector2(2.5, 3.5), 9.0, MapData.shadow_color(0.3))
+	draw_circle(Vector2.ZERO, 8.0, col)
+	draw_arc(Vector2.ZERO, 8.0, 0.0, TAU, 20, Color("101820"), 2.0)
 	# Weapon points the way the NPC is facing.
 	# (drawn back by _gun_pull when the player is right in front, so it doesn't poke over them)
 	if weapon_drawn():
-		Weapons.draw_held(self, weapon, _facing, _facing.orthogonal() * 9.0 + _facing * (GUN_BASE - _gun_pull))
+		Weapons.draw_held(self, weapon, _facing, _facing.orthogonal() * 7.0 + _facing * (GUN_BASE - _gun_pull))
 	# Head (hat or hair) over the body, with the face dot peeking out the front.
 	if head >= 0 and head < HeadArt.count():
 		HeadArt.draw(self, head, Vector2.ZERO, _facing.angle())
@@ -749,9 +762,12 @@ func _draw() -> void:
 		draw_circle(face, 2.2, HeadArt.face_color(head))
 		draw_arc(face, 2.2, 0.0, TAU, 10, Color(0.12, 0.08, 0.04, 0.9), 1.0)
 	else:
-		draw_circle(_facing * 5.0, 2.4, Color("e8c9a0"))
+		# No hat or hair chosen: a plain brown-haired head.
+		draw_circle(Vector2.ZERO, 5.2, Color("5a3a22"))
+		draw_arc(Vector2.ZERO, 5.2, 0.0, TAU, 14, Color(0.12, 0.08, 0.04, 0.9), 1.0)
+		draw_circle(_facing * 3.8, 2.0, Color("e8c9a0"))
 	if _hurt_flash > 0.0:
-		draw_circle(Vector2.ZERO, 11.0, Color(1, 1, 1, _hurt_flash * 2.0))
+		draw_circle(Vector2.ZERO, 9.0, Color(1, 1, 1, _hurt_flash * 2.0))
 	var font := ThemeDB.fallback_font
 	if bounty:
 		# Wanted flag: a red pennant with a gold star on a little pole, and a gold name.

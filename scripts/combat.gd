@@ -154,7 +154,7 @@ func _trigger() -> NpcNode:
 
 
 func _is_enemy(npc: NpcNode) -> bool:
-	return is_instance_valid(npc) and not npc.is_queued_for_deletion() and npc.hp > 0 and npc.disposition == "hostile"
+	return is_instance_valid(npc) and not npc.is_queued_for_deletion() and npc.hp > 0 and npc.disposition == "hostile" and not npc.off_level
 
 
 ## Kicking a door in: every hostile NPC inside that building is caught off guard. Combat starts

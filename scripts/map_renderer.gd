@@ -26,6 +26,22 @@ var _flicker: Array = []
 var _time := 0.0
 var _canopies: Array = []
 
+# ---- levels (basement 0, ground floor 1, second floor 2; see MapData.level_shown) ----
+## The level everything is seen from. Static so characters and doors can ask without a reference.
+static var active_level := 1
+var current_level := 1
+## Editor: draw every level at once (the other levels dimmed).
+var show_all_levels := false
+var _stairs := Node2D.new()
+var _lv: Array = []  # [{n: Node, kind: String, level: int, c: Vector2, body: bool, layer: int}]
+var _bg_node: Node2D     # the theme's background
+var _dirt_node: Node2D   # the basement's background
+var _wall_level := 1     # level / centre of the wall being built (see _build_walls)
+var _wall_centre := Vector2.ZERO
+var _wall_indoor := false  # the wall being built belongs to a building (see _is_building_wall)
+var _ent_t := 0.0
+const OTHER_LEVEL_DIM := 0.35
+
 const CANOPY_FADE_ALPHA := 0.4
 const CHARACTER_OCCLUDER_LAYER := 2  # light occluder layer used by the player and NPCs
 
@@ -153,6 +169,8 @@ func _init() -> void:
 	add_child(_npcs)
 	add_child(_animals)
 	add_child(_lights)
+	_stairs.name = "Stairs"
+	add_child(_stairs)
 	_roofs.name = "Roofs"
 	_roofs.z_index = ROOF_Z
 	add_child(_roofs)
@@ -190,6 +208,7 @@ static func light_texture() -> Texture2D:
 
 func build(d: Dictionary) -> void:
 	data = d
+	active_level = current_level
 	rebuild_all()
 
 
@@ -200,14 +219,169 @@ func rebuild_all() -> void:
 	rebuild_npcs()
 	rebuild_animals()
 	rebuild_roofs()
+	rebuild_stairs()
 	refresh_ambient()
+	_apply_levels()
 
 
 func set_lighting(on: bool) -> void:
 	lighting_enabled = on
 	refresh_ambient()
-	for l in _lights.get_children():
-		l.visible = on
+	_apply_levels()
+
+
+# ---------------------------------------------------------------- levels
+
+## Switches the level the map is seen from (stairs in play-test, the level buttons in the editor).
+## Other levels' walls and props stop blocking, and what the new level can't see is hidden.
+func set_level(l: int) -> void:
+	current_level = clampi(l, MapData.LEVEL_BASEMENT, MapData.LEVEL_UPPER)
+	active_level = current_level
+	_apply_levels()
+
+
+## Editor: show every level at once, the ones you are not on dimmed.
+func set_show_all_levels(on: bool) -> void:
+	show_all_levels = on
+	_apply_levels()
+
+
+## Is something on `level` at world point `p` visible from the current level?
+func level_shown(level: int, p: Vector2) -> bool:
+	if show_all_levels:
+		return true
+	if not physics_enabled:
+		return level == current_level  # editor: only the level being edited ("Show all levels" for the rest)
+	return MapData.level_shown(data, current_level, level, p)
+
+
+## Remembers `n` (a node built from data on `level` around `c`) so _apply_levels can show / hide it.
+func _reg(n: Node, kind: String, level: int, c: Vector2, indoor: bool = false) -> void:
+	_lv.append({"n": n, "kind": kind, "level": level, "c": c, "body": false, "layer": 0, "indoor": indoor})
+
+
+## Like _reg for a collision body: it only blocks while its level is the current one.
+func _reg_body(b: CollisionObject2D, kind: String, level: int) -> void:
+	_lv.append({"n": b, "kind": kind, "level": level, "c": Vector2.ZERO, "body": true, "layer": b.collision_layer})
+
+
+func _purge(kind: String) -> void:
+	_lv = _lv.filter(func(e: Dictionary) -> bool: return e["kind"] != kind)
+
+
+func _lv_of(o: Dictionary) -> int:
+	return MapData.level_of(o)
+
+
+## Applies the current level to everything built from the map: visibility, collision, the
+## basement's dirt floor, roofs, characters and stairs.
+func _apply_levels() -> void:
+	if data.is_empty():
+		return
+	var alive: Array = []
+	var dim_others := show_all_levels and not physics_enabled
+	for e in _lv:
+		var n = e["n"]
+		if not is_instance_valid(n):
+			continue
+		alive.append(e)
+		var lvl: int = e["level"]
+		if e["body"]:
+			(n as CollisionObject2D).collision_layer = int(e["layer"]) if lvl == current_level else 0
+			continue
+		var shown := level_shown(lvl, e["c"])
+		if e["indoor"] and lvl != current_level and not show_all_levels:
+			shown = false  # a building's walls on another level never show through
+		var kind: String = e["kind"]
+		if kind == "light":
+			(n as Node2D).visible = shown and lighting_enabled
+			continue
+		if n is LightOccluder2D:
+			# Light shadows only come from the level you are on, so a lower floor's walls never cast
+			# shadows across the floor above.
+			(n as LightOccluder2D).visible = lvl == current_level or (show_all_levels and not physics_enabled)
+			continue
+		(n as CanvasItem).visible = shown
+		if kind == "prop":
+			for c in (n as Node).get_children():
+				if c is LightOccluder2D:
+					(c as LightOccluder2D).visible = lvl == current_level or (show_all_levels and not physics_enabled)
+		if not physics_enabled:  # editor: always set the dimming, so turning "show all" off restores full colour
+			(n as CanvasItem).modulate.a = OTHER_LEVEL_DIM if (show_all_levels and lvl != current_level) else 1.0
+		if kind == "prop" and "off_level" in n:
+			n.set("off_level", not shown)
+		elif kind == "opening":
+			(n as OpeningNode).set_level_active(lvl == current_level)
+	_lv = alive
+	# Background: the theme's ground above the basement, plain dirt in it.
+	if _bg_node != null and is_instance_valid(_bg_node):
+		_bg_node.visible = current_level != MapData.LEVEL_BASEMENT
+	if _dirt_node != null and is_instance_valid(_dirt_node):
+		_dirt_node.visible = current_level == MapData.LEVEL_BASEMENT
+	for item in _roof_items:
+		var lvl: int = item["level"]
+		# Play-test: a second-floor roof also covers its building when seen from the ground floor
+		# (see update_roof_fade for when it lifts).
+		var from_below := physics_enabled and lvl == MapData.LEVEL_UPPER and current_level == MapData.LEVEL_GROUND
+		# From the second floor, the roofs of single-storey buildings stay in view (a ground-floor roof
+		# under a second-floor building is hidden: that building's upper floor is drawn there instead).
+		var from_above := physics_enabled and lvl == MapData.LEVEL_GROUND and current_level == MapData.LEVEL_UPPER \
+				and not _under_upper_roof(item)
+		var show_roof := show_all_levels or lvl == current_level or from_below or from_above
+		item["hidden"] = not show_roof
+		(item["node"] as Node2D).visible = show_roof
+		if not physics_enabled:  # editor roofs are slightly see-through (EDITOR_ROOF_ALPHA)
+			(item["node"] as Node2D).modulate.a = EDITOR_ROOF_ALPHA * (OTHER_LEVEL_DIM if dim_others and lvl != current_level else 1.0)
+	for s in _stairs.get_children():
+		var st := s as StairsNode
+		if st != null:
+			st.visible = show_all_levels or st.serves(current_level)
+			# Just above the floor polygons of the level being viewed (terrain sits at z -4), so the
+			# stairwell covers that level's floors but stays under its props, walls and characters.
+			var floor_lvl := maxi(st.level, st.to_level) if show_all_levels else current_level
+			st.z_index = -4 + LEVEL_TERRAIN_Z[floor_lvl] + 1
+			st.refresh()
+	_update_characters()
+
+
+## NPCs and animals: hidden (and out of the fight) when their level can't be seen from here.
+func _update_characters() -> void:
+	for parent in [_npcs, _animals]:
+		for c in (parent as Node2D).get_children():
+			var npc := c as NpcNode
+			if npc == null or npc.is_queued_for_deletion():
+				continue
+			var shown := level_shown(npc.level, npc.global_position)
+			npc.off_level = not shown
+			npc.visible = shown
+			if not physics_enabled:
+				npc.modulate.a = OTHER_LEVEL_DIM if (show_all_levels and npc.level != current_level) else 1.0
+
+
+## Stairs: one StairsNode per entry in data["stairs"].
+func rebuild_stairs() -> void:
+	_clear(_stairs)
+	for s in data.get("stairs", []):
+		var node := StairsNode.new()
+		node.level = MapData.level_of(s)
+		node.to_level = clampi(int(s.get("to", MapData.LEVEL_UPPER)), MapData.LEVEL_BASEMENT, MapData.LEVEL_UPPER)
+		node.width = float(s.get("width", 56.0))
+		node.thick = float(s.get("depth", 80.0))
+		node.physics = physics_enabled
+		node.position = s["pos"]
+		node.rotation = float(s.get("rot", 0.0))
+		_stairs.add_child(node)
+	_apply_levels()
+
+
+## The stairs in play-test that serve the current level (for the game to test the player against).
+func stairs_here() -> Array:
+	var out: Array = []
+	for s in _stairs.get_children():
+		var st := s as StairsNode
+		if st != null and st.serves(current_level):
+			out.append(st)
+	return out
 
 
 func refresh_ambient() -> void:
@@ -225,23 +399,34 @@ func _clear(node: Node) -> void:
 
 func rebuild_terrain() -> void:
 	_clear(_terrain)
+	_purge("terrain")
 	var size: Vector2 = data["size"]
 	var bg := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
-	_terrain.add_child(_make_poly(str(data["background"]), bg, true))
+	_bg_node = _make_poly(str(data["background"]), bg, true)
+	_bg_node.z_index = -6  # under every level's polygons
+	_terrain.add_child(_bg_node)
+	# The basement floor: plain dirt instead of the scene theme's ground (swapped in by _apply_levels).
+	_dirt_node = _make_poly(MapData.BASEMENT_BACKGROUND, bg, true)
+	_dirt_node.visible = false
+	_dirt_node.z_index = -6
+	_terrain.add_child(_dirt_node)
 	_poly_nodes.clear()
 	_under_holders.clear()  # freed with the rest of the terrain; _build_walls recreates them
 	for p in data["polygons"]:
 		var pts: PackedVector2Array = p["points"]
 		if pts.size() >= 3:
 			var n := _make_poly(p["type"], pts)
+			n.z_index = LEVEL_TERRAIN_Z[_lv_of(p)]
 			_terrain.add_child(n)
 			_poly_nodes.append(n)
+			_reg(n, "terrain", _lv_of(p), MapData.centroid(pts))
 		else:
 			_poly_nodes.append(null)
 	if physics_enabled:
 		_build_water_blockers()
 	if _walls.get_child_count() > 0:
 		_build_walls()  # walls drawn under a polygon live in the terrain layer
+	_apply_levels()
 
 
 ## Water terrain nobody can walk on (player or NPCs). Sewer water is drawn as water but stays walkable.
@@ -255,7 +440,11 @@ const WADE_DEPTH := 0.0
 ## Solid terrain drawn later on top (ice, wood bridges, stone...) is cut out so it stays walkable.
 func _build_water_blockers() -> void:
 	_water_areas.clear()
-	var polys: Array = data["polygons"]
+	# Water belongs to the ground floor: the basement and second floor are dry (and drawn over it).
+	var polys: Array = []
+	for pg in data["polygons"]:
+		if _lv_of(pg) == MapData.LEVEL_GROUND:
+			polys.append(pg)
 	for i in polys.size():
 		var p: Dictionary = polys[i]
 		if not UNWALKABLE_WATER.has(p["type"]) or p["points"].size() < 3:
@@ -299,6 +488,8 @@ var _water_areas: Array = []
 
 ## True when world point `p` is on water nobody can walk on.
 func is_water_at(p: Vector2) -> bool:
+	if current_level != MapData.LEVEL_GROUND:
+		return false  # water is only on the ground floor
 	for w in _water_areas:
 		if (w["box"] as Rect2).has_point(p) and Geometry2D.is_point_in_polygon(p, w["pts"]):
 			return true
@@ -347,6 +538,7 @@ func _add_water_body(pieces: Array) -> void:
 			cs.shape = shape
 			body.add_child(cs)
 	_terrain.add_child(body)
+	_reg_body(body, "terrain", MapData.LEVEL_GROUND)
 
 
 static func _signed_area(pts: PackedVector2Array) -> float:
@@ -552,6 +744,17 @@ func rebuild_walls() -> void:
 ## Props that sit north of a wall they overlap are tucked under it (draw order -1), while props
 ## south of the wall, or clear of it, draw over it. Terrain sits at -4, so these stay above the ground.
 const BEHIND_Z := -1
+## Draw-order step between levels for props (level 0 sits 2 below ground level, level 2 sits 2 above).
+const LEVEL_Z_STEP := 4
+## Draw order of a level's terrain polygons, relative to the terrain layer (z -4): level 0 sits
+## under the ground floor's props and walls, level 2 over all of the ground floor's (shadows included).
+const LEVEL_TERRAIN_Z := [-2, 0, 6]
+
+
+## Draw order of a wall / prop / character on `level` (the ground floor is 0).
+static func level_z(level: int) -> int:
+	return (level - MapData.LEVEL_GROUND) * LEVEL_Z_STEP
+
 
 
 func _restack_props() -> void:
@@ -560,16 +763,17 @@ func _restack_props() -> void:
 
 
 func _restack_prop(node: PropNode) -> void:
-	if not is_instance_valid(node) or node.z_index >= 10:
+	if not is_instance_valid(node) or node.z_index >= 5:
 		return  # canopies keep their own draw order
-	node.z_index = BEHIND_Z if _behind_wall(node) else 0
+	# Props layer by level: the second floor draws over the ground floor, which draws over the basement.
+	node.z_index = (BEHIND_Z if _behind_wall(node) else 0) + level_z(node.level)
 
 
 func _behind_wall(node: PropNode) -> bool:
 	var def: Dictionary = MapData.PROPS.get(node.kind, MapData.PROPS["tree"])
 	var r := float(def["radius"]) * node.scale.x
 	for w in data["walls"]:
-		if str(w.get("style", "wall")) == "rail":
+		if str(w.get("style", "wall")) == "rail" or _lv_of(w) != node.level:
 			continue
 		var pts: PackedVector2Array = w["points"]
 		if pts.size() < 2:
@@ -605,6 +809,7 @@ func _terrain_holder(under: int) -> Node2D:
 		var pn: Node2D = _poly_nodes[k]
 		if pn != null and is_instance_valid(pn):
 			var holder := Node2D.new()
+			holder.z_index = pn.z_index  # shares the polygon's layer
 			_terrain.add_child(holder)
 			_terrain.move_child(holder, pn.get_index())
 			_under_holders.append(holder)
@@ -614,6 +819,7 @@ func _terrain_holder(under: int) -> Node2D:
 
 func _build_walls() -> void:
 	_clear(_walls)
+	_purge("wall")
 	for h in _under_holders:
 		if is_instance_valid(h):
 			h.get_parent().remove_child(h)
@@ -625,6 +831,9 @@ func _build_walls() -> void:
 		if pts.size() < 2:
 			continue
 		_wall_target = _walls
+		_wall_level = _lv_of(w)
+		_wall_centre = MapData.centroid(pts)
+		_wall_indoor = _is_building_wall(w)
 		if w.has("under") and _poly_nodes.size() == data["polygons"].size():
 			var holder := _terrain_holder(MapData.wall_under(data, w))
 			if holder != null:
@@ -639,11 +848,13 @@ func _build_walls() -> void:
 			rn.closed = closed
 			rn.width = width
 			_wall_target.add_child(rn)
+			_wall_layer(rn)
+			_reg(rn, "wall", _wall_level, _wall_centre)
 			continue
-		# Doors and windows cut a gap in the wall they sit on.
+		# Doors and windows cut a gap in the wall they sit on (same level only).
 		var cuts: Array = []
 		for o in openings:
-			if MapData.dist_to_path(o["pos"], pts, closed) < OPENING_SNAP:
+			if _lv_of(o) == _wall_level and MapData.dist_to_path(o["pos"], pts, closed) < OPENING_SNAP:
 				cuts.append(o)
 		if cuts.is_empty():
 			_add_wall_piece(pts, closed, width, style)
@@ -656,6 +867,32 @@ func _build_walls() -> void:
 			pieces = _cut_pieces(pieces, o["pos"], float(o["width"]) * 0.5)
 		for pc in pieces:
 			_add_wall_piece(pc, false, width, style, true)
+	_apply_levels()
+
+
+## Walls drawn above all terrain take their level's layer (walls under a polygon share its layer).
+func _wall_layer(node: CanvasItem) -> void:
+	if _wall_target == _walls:
+		node.z_index = level_z(_wall_level)
+
+
+## A solid wall that is part of a building: a closed room outline, or any wall with a point inside
+## or against a roof of its level. Fences and rails are outdoor features and don't count.
+func _is_building_wall(w: Dictionary) -> bool:
+	var style := str(w.get("style", "wall"))
+	if MapData.is_fence(style) or style == "rail":
+		return false
+	if bool(w.get("closed", false)):
+		return true
+	var lvl := _lv_of(w)
+	var pts: PackedVector2Array = w["points"]
+	for r in data.get("roofs", []):
+		if _lv_of(r) != lvl or r["points"].size() < 3:
+			continue
+		for p in pts:
+			if Geometry2D.is_point_in_polygon(p, r["points"]) or MapData.dist_to_path(p, r["points"], true) < 24.0:
+				return true
+	return false
 
 
 ## How close (px) an opening must be to a wall's centre line to cut it.
@@ -719,14 +956,22 @@ func _add_wall_piece(pts: PackedVector2Array, closed: bool, width: float, style:
 		edge = Color(0.05, 0.05, 0.06)
 		col_body = Color(0.24, 0.26, 0.31)
 		hi = Color(0.38, 0.41, 0.48)
+	elif style == "basic":  # thin plain brown partition, square ends, no posts
+		edge = Color(0.17, 0.1, 0.05)
+		col_body = Color(0.45, 0.3, 0.17)
+		hi = Color(0.45, 0.3, 0.17)
+		flat_ends = true
 	elif style == "wagon":  # wooden side boards of a wagon bed
 		edge = Color(0.1, 0.06, 0.03)
 		col_body = Color(0.42, 0.27, 0.15)
 		hi = Color(0.58, 0.4, 0.23)
-	_wall_target.add_child(_wall_line(pts, closed, width + 8.0, MapData.shadow_color(0.28), Vector2(5, 7), flat_ends))
-	_wall_target.add_child(_wall_line(pts, closed, width + 5.0, edge, Vector2.ZERO, flat_ends))
-	_wall_target.add_child(_wall_line(pts, closed, width, col_body, Vector2.ZERO, flat_ends))
-	_wall_target.add_child(_wall_line(pts, closed, width * 0.4, hi, Vector2.ZERO, flat_ends))
+	for line in [_wall_line(pts, closed, width + 8.0, MapData.shadow_color(0.28), Vector2(5, 7), flat_ends),
+			_wall_line(pts, closed, width + 5.0, edge, Vector2.ZERO, flat_ends),
+			_wall_line(pts, closed, width, col_body, Vector2.ZERO, flat_ends),
+			_wall_line(pts, closed, width * 0.4, hi, Vector2.ZERO, flat_ends)]:
+		_wall_target.add_child(line)
+		_wall_layer(line)
+		_reg(line, "wall", _wall_level, _wall_centre, _wall_indoor)
 	var path := PackedVector2Array(pts)
 	if closed:
 		path.append(pts[0])
@@ -736,6 +981,7 @@ func _add_wall_piece(pts: PackedVector2Array, closed: bool, width: float, style:
 	var lo := LightOccluder2D.new()
 	lo.occluder = occ
 	_walls.add_child(lo)
+	_reg(lo, "wall", _wall_level, _wall_centre, _wall_indoor)
 	if physics_enabled:
 		var body := StaticBody2D.new()
 		for i in path.size() - 1:
@@ -746,6 +992,7 @@ func _add_wall_piece(pts: PackedVector2Array, closed: bool, width: float, style:
 			cs.shape = seg
 			body.add_child(cs)
 		_walls.add_child(body)
+		_reg_body(body, "wall", _wall_level)
 
 
 ## A fence: drawn by FenceNode (one look per style). It blocks walking but not sight or shots:
@@ -758,6 +1005,8 @@ func _add_fence_piece(pts: PackedVector2Array, closed: bool, width: float, style
 	fn.width = width
 	fn.variant = style
 	_wall_target.add_child(fn)
+	_wall_layer(fn)
+	_reg(fn, "wall", _wall_level, _wall_centre)
 	if physics_enabled:
 		var path := PackedVector2Array(pts)
 		if closed:
@@ -774,6 +1023,7 @@ func _add_fence_piece(pts: PackedVector2Array, closed: bool, width: float, style
 			cs.shape = seg
 			body.add_child(cs)
 		_walls.add_child(body)
+		_reg_body(body, "wall", _wall_level)
 
 
 func _wall_line(pts: PackedVector2Array, closed: bool, width: float, col: Color, off: Vector2, flat_ends: bool = false) -> Line2D:
@@ -794,12 +1044,14 @@ func _wall_line(pts: PackedVector2Array, closed: bool, width: float, col: Color,
 
 func rebuild_props() -> void:
 	_clear(_props)
+	_purge("prop")
 	_canopies.clear()
 	_prop_nodes.clear()
 	for pr in data["props"]:
 		var def: Dictionary = MapData.PROPS.get(pr["type"], MapData.PROPS["tree"])
 		var sc: float = pr["scale"]
 		var node := PropNode.new()
+		node.level = _lv_of(pr)
 		node.kind = pr["type"]
 		node.seed_v = pr["seed"]
 		node.position = pr["pos"]
@@ -815,7 +1067,7 @@ func rebuild_props() -> void:
 		if def.get("fade", false):
 			# Canopies and smoke draw above the player and fade when covering them.
 			var is_smoke: bool = MapData.SMOKE_PROPS.has(pr["type"])
-			node.z_index = SMOKE_Z if is_smoke else 10  # smoke covers everything, roofs and markers included
+			node.z_index = SMOKE_Z if is_smoke else 10 + level_z(node.level)  # smoke covers everything, roofs and markers included
 			if is_smoke:
 				# Like the roofs: point lights don't touch it, the ambient colour still tints it.
 				var sm := CanvasItemMaterial.new()
@@ -824,12 +1076,14 @@ func rebuild_props() -> void:
 			_canopies.append(node)
 		_props.add_child(node)
 		_prop_nodes.append(node)
+		_reg(node, "prop", node.level, pr["pos"])
 		var solid: float = def["solid"]
 		var rect: Vector2 = def.get("rect", Vector2.ZERO)
 		var occ_pts := PackedVector2Array()
+		var rect_off: Vector2 = def.get("rect_offset", Vector2.ZERO)  # footprint centre, when not the prop's centre
 		if rect != Vector2.ZERO:
 			var h := rect * 0.5
-			occ_pts = PackedVector2Array([Vector2(-h.x, -h.y), Vector2(h.x, -h.y), Vector2(h.x, h.y), Vector2(-h.x, h.y)])
+			occ_pts = PackedVector2Array([Vector2(-h.x, -h.y) + rect_off, Vector2(h.x, -h.y) + rect_off, Vector2(h.x, h.y) + rect_off, Vector2(-h.x, h.y) + rect_off])
 		elif solid > 0.0:
 			for i in 8:
 				var a := TAU * float(i) / 8.0
@@ -848,6 +1102,7 @@ func rebuild_props() -> void:
 					var rs := RectangleShape2D.new()
 					rs.size = rect
 					cs.shape = rs
+					cs.position = rect_off
 				else:
 					var circ := CircleShape2D.new()
 					circ.radius = solid
@@ -859,8 +1114,10 @@ func rebuild_props() -> void:
 				if def.get("see_through", false):
 					body.set_meta("see_through", true)  # tables, chairs: NPCs see straight past them
 				node.add_child(body)
+				_reg_body(body, "prop", node.level)
 	_restack_props()
 	rebuild_lights()
+	_apply_levels()
 
 
 # ---------------------------------------------------------------- doors and windows
@@ -869,17 +1126,28 @@ func rebuild_props() -> void:
 func rebuild_openings() -> void:
 	rebuild_walls()
 	_clear(_openings)
+	_purge("opening")
 	for o in data.get("openings", []):
 		var node := OpeningNode.new()
+		node.level = _lv_of(o)
 		var okind := str(o["kind"])
 		node.batwing = okind == "batwing"
+		node.flip = bool(o.get("flip", false))
 		node.kind = "door" if node.batwing else okind  # a batwing is a door with two leaves
 		node.width = float(o["width"])
 		node.thick = float(o["thick"])
 		node.physics = physics_enabled
 		node.position = o["pos"]
 		node.rotation = float(o["rot"])
+		node.z_index = level_z(node.level)  # with its level's walls, above that level's floors
 		_openings.add_child(node)
+		var on_building := false  # doors and windows sit on a building's edge, which point-in-roof can miss
+		for r in data.get("roofs", []):
+			if _lv_of(r) == node.level and r["points"].size() >= 3 and (Geometry2D.is_point_in_polygon(o["pos"], r["points"]) or MapData.dist_to_path(o["pos"], r["points"], true) < 24.0):
+				on_building = true
+				break
+		_reg(node, "opening", node.level, o["pos"], on_building)
+	_apply_levels()
 
 
 ## Closest door to `pos` that is within its own reach, or null.
@@ -888,7 +1156,7 @@ func nearest_door(pos: Vector2, reach: float = 36.0) -> OpeningNode:
 	var best_d := INF
 	for n in _openings.get_children():
 		var op := n as OpeningNode
-		if op == null or op.kind != "door":
+		if op == null or op.kind != "door" or op.level != current_level:
 			continue
 		var d := op.position.distance_to(pos)
 		if d < op.width * 0.5 + reach and d < best_d:
@@ -920,8 +1188,10 @@ func rebuild_npcs() -> void:
 		node.actions_per_turn = clampi(int(n.get("actions", 1)), 1, MapData.MAX_ACTIONS)
 		node.move_tiles = clampi(int(n.get("speed", MapData.DEFAULT_NPC_SPEED)), 0, MapData.MAX_SPEED)
 		node.animate = physics_enabled
+		node.level = _lv_of(n)
 		node.position = n["pos"]
 		_npcs.add_child(node)
+	_apply_levels()
 
 
 # ---------------------------------------------------------------- animals
@@ -945,25 +1215,33 @@ func rebuild_animals() -> void:
 		node.color_key = str(a.get("color", MapData.SNAKE_COLOR_DEFAULT))
 		node.patrol = a.get("patrol", PackedVector2Array())
 		node.animate = physics_enabled
+		node.level = _lv_of(a)
 		node.position = a["pos"]
 		_animals.add_child(node)
+	_apply_levels()
 
 
 # ---------------------------------------------------------------- lights
 
 func rebuild_lights() -> void:
 	_clear(_lights)
+	_purge("light")
 	_flicker.clear()
 	_light_nodes.clear()
 	_prop_lights.clear()
 	for l in data["lights"]:
-		_light_nodes.append(_add_light(l["pos"], l["radius"], l["color"], l["energy"], l["flicker"], bool(l.get("npc_shadow", false))))
+		var ln := _add_light(l["pos"], l["radius"], l["color"], l["energy"], l["flicker"], bool(l.get("npc_shadow", false)))
+		_light_nodes.append(ln)
+		_reg(ln, "light", _lv_of(l), l["pos"])
 	var props: Array = data["props"]
 	for i in props.size():
 		var pr: Dictionary = props[i]
 		var lt := MapData.prop_light(pr)
 		if not lt.is_empty():
-			_prop_lights[i] = _add_light(pr["pos"], lt["radius"], lt["color"], lt["energy"], lt["flicker"], bool(lt["npc_shadow"]))
+			var pl := _add_light(pr["pos"], lt["radius"], lt["color"], lt["energy"], lt["flicker"], bool(lt["npc_shadow"]))
+			_prop_lights[i] = pl
+			_reg(pl, "light", _lv_of(pr), pr["pos"])
+	_apply_levels()
 
 
 # ---------------------------------------------------------------- quick updates (editor)
@@ -1038,11 +1316,19 @@ func update_polygon(i: int) -> void:
 		rebuild_terrain()
 		return
 	var n := _make_poly(p["type"], pts)
+	n.z_index = LEVEL_TERRAIN_Z[_lv_of(p)]
 	_terrain.add_child(n)
 	_terrain.move_child(n, old.get_index())
 	_terrain.remove_child(old)
+	for e in _lv:
+		if e["n"] == old:  # the level bookkeeping follows the new node
+			e["n"] = n
+			e["c"] = MapData.centroid(pts)
+			e["level"] = _lv_of(p)
+			break
 	old.queue_free()
 	_poly_nodes[i] = n
+	_apply_levels()
 
 
 func _add_light(pos: Vector2, radius: float, color: Color, energy: float, flicker: bool, npc_shadow := false) -> PointLight2D:
@@ -1159,6 +1445,9 @@ uniform vec2 long_axis = vec2(1.0, 0.0);  // unit vector along the roof's longer
 uniform vec2 axis_range = vec2(0.0, 1.0); // roof extent along long_axis
 uniform vec2 short_range = vec2(0.0, 1.0); // roof extent across the short side (round roofs)
 uniform float rib_count = 0.0;            // evenly spaced support ribs across the roof (2 = at 1/3 and 2/3)
+uniform float single_pitch = 0.0;         // 1 = one slope only (shed roof), running down along pitch_axis
+uniform vec2 pitch_axis = vec2(0.0, 1.0); // downhill direction of a single-pitched roof
+uniform vec2 pitch_range = vec2(0.0, 1.0); // roof extent along pitch_axis (x = high edge, y = eave)
 uniform vec2 light_dir = vec2(-0.55, -0.83);
 
 varying vec2 wpos;
@@ -1211,6 +1500,10 @@ void fragment() {
 		}
 	}
 	vec2 q = vec2(dot(wpos, t1), dot(wpos, n1));
+	if (single_pitch > 0.5) {
+		// One plane: the texture rows run along the eave, the whole roof gets one shade.
+		q = vec2(dot(wpos, vec2(pitch_axis.y, -pitch_axis.x)), dot(wpos, pitch_axis));
+	}
 	if (round_roof > 0.5) {
 		// Curved roofs (wagon canvas, train cars): the ribs / boards always run across the roof,
 		// parallel to its shorter side, whichever edge is nearest (also round the curved ends).
@@ -1243,6 +1536,12 @@ void fragment() {
 				col *= 1.0 - 0.32 * (1.0 - smoothstep(0.8, 1.8, dd));  // the line itself
 			}
 		}
+	} else if (single_pitch > 0.5) {
+		float plen = max(pitch_range.y - pitch_range.x, 1.0);
+		float along = clamp(dot(wpos, pitch_axis) - pitch_range.x, 0.0, plen);  // 0 at the high edge
+		col = tex.rgb * (1.0 + 0.34 * dot(pitch_axis, normalize(light_dir)));
+		col = mix(col * 0.6, col, smoothstep(0.0, 2.5, along));  // dark line along the high edge
+		col *= mix(0.84, 1.0, smoothstep(0.0, 16.0, plen - along));  // eave shadow at the low edge
 	} else {
 		col = tex.rgb * (1.0 + 0.34 * lit);
 		float ridge = 1.0 - smoothstep(0.0, 2.2, d2 - d1);
@@ -1253,6 +1552,25 @@ void fragment() {
 }
 """
 	return _roof_shaded_shader
+
+
+## Single-pitched roof: one slope across the short side, running down toward the bottom of the
+## screen (or to the right when the short side is horizontal). Rotate the roof to turn the slope.
+func _roof_single_material(pts: PackedVector2Array) -> ShaderMaterial:
+	var m := _roof_shaded_material(pts, false)
+	var axis := _long_axis(pts)
+	var down := Vector2(-axis.y, axis.x)
+	if down.y < -0.001 or (absf(down.y) <= 0.001 and down.x < 0.0):
+		down = -down
+	var lo := INF
+	var hi := -INF
+	for p in pts:
+		lo = minf(lo, p.dot(down))
+		hi = maxf(hi, p.dot(down))
+	m.set_shader_parameter("single_pitch", 1.0)
+	m.set_shader_parameter("pitch_axis", down)
+	m.set_shader_parameter("pitch_range", Vector2(lo, hi))
+	return m
 
 
 func _roof_shaded_material(pts: PackedVector2Array, round_roof: bool, ribs: int = 0) -> ShaderMaterial:
@@ -1370,8 +1688,16 @@ func rebuild_roofs() -> void:
 		poly.texture = MapData.get_texture(type)
 		poly.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 		var shape := str(def.get("shape", "hip"))
-		# "flat" = plain texture, no pitch shading or ridge lines (e.g. wagon canvas).
-		var pm := _roof_material() if shape == "flat" else _roof_shaded_material(pts, shape == "round", int(def.get("ribs", 0)))
+		var fmt := MapData.roof_format(r)
+		# "flat" = plain texture, no pitch shading or ridge lines (e.g. chimney tops). Curved roof
+		# types keep their arch. Other roofs follow the roof's format: double / single pitched or plain.
+		var pm: ShaderMaterial
+		if shape == "flat" or (shape != "round" and fmt == "plain"):
+			pm = _roof_material()
+		elif shape != "round" and fmt == "single":
+			pm = _roof_single_material(pts)
+		else:
+			pm = _roof_shaded_material(pts, shape == "round", int(def.get("ribs", 0)))
 		poly.material = pm
 		mats.append(pm)
 		holder.add_child(poly)
@@ -1388,7 +1714,8 @@ func rebuild_roofs() -> void:
 		holder.add_child(line)
 		holder.modulate.a = 1.0 if physics_enabled else EDITOR_ROOF_ALPHA
 		_roofs.add_child(holder)
-		_roof_items.append({"node": holder, "pts": pts, "mats": mats, "alpha": 1.0})
+		_roof_items.append({"node": holder, "pts": pts, "mats": mats, "alpha": 1.0, "level": _lv_of(r), "hidden": false})
+	_apply_levels()
 
 
 func set_roofs_visible(on: bool) -> void:
@@ -1404,38 +1731,183 @@ func update_roof_fade(pos: Vector2, delta: float) -> void:
 	if _roof_items.is_empty():
 		return
 	for item in _roof_items:
-		var pts: PackedVector2Array = item["pts"]
-		if not item.has("doors"):
-			_link_roof_openings(item)
-		var inside := Geometry2D.is_point_in_polygon(pos, pts)
-		var covered := true
-		if inside and item["doors"].is_empty():
-			item["opened"] = true  # no door to open: entering uncovers it for good
-		if inside or item["opened"]:
-			covered = false
-		else:
-			for d in item["doors"]:
-				if is_instance_valid(d) and d.is_open:
-					item["opened"] = true  # an opened door uncovers the building for good
-					covered = false
+		_update_roof(item, pos, delta)
+	# Doors and windows of a building whose roof is off are plain to see: their flags go away.
+	var uncovered := {}
+	for item in _roof_items:
+		if item["hidden"] or float(item["alpha"]) > 0.5:
+			continue
+		for key in ["doors", "windows", "below_doors", "below_windows"]:
+			for op in item.get(key, []):
+				if is_instance_valid(op):
+					uncovered[op] = true
+	for n in _openings.get_children():
+		var op := n as OpeningNode
+		if op != null:
+			op.roof_open = uncovered.has(op)
+
+
+func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
+	if item["hidden"]:
+		(item["node"] as Node2D).visible = false  # a building on another level
+		return
+	var inside := _in_building(item, pos)  # really indoors, not just under the eaves at a door
+	if int(item["level"]) == MapData.LEVEL_GROUND and current_level == MapData.LEVEL_UPPER:
+		# A single-storey building seen from the second floor: its roof stays as it was left (off if
+		# that building has been opened or entered, on otherwise). Nothing up here lifts it.
+		_fade_roof(item, not bool(item.get("opened", false)), delta)
+		return
+	if int(item["level"]) != current_level:
+		# A second-floor roof seen from the ground floor: it covers the building while the player
+		# is outside, lifts while they peek in (open door / window) or once they have walked in,
+		# and stays off for good once that second floor has been visited.
+		if not item.has("below_linked"):
+			_link_openings_below(item)
+		if inside or _inside_roof_below(item, pos):
+			item["entered_below"] = true  # went into the ground floor: stays off until they go upstairs
+		_fade_roof(item, not _peeking_below(item, pos) and not bool(item.get("entered_below", false)) \
+				and not bool(item.get("opened", false)), delta)
+		return
+	if not item.has("doors"):
+		_link_roof_openings(item)
+	if int(item["level"]) == MapData.LEVEL_UPPER:
+		# On the second floor a roof stays on, whatever windows or doors are near, until the player
+		# is inside that room; after that the room has been seen and the roof stays off.
+		if inside:
+			item["opened"] = true
+		_fade_roof(item, not bool(item["opened"]), delta)
+		return
+	var covered := true
+	if inside and item["doors"].is_empty():
+		item["opened"] = true  # no door to open: entering uncovers it for good
+	if inside or item["opened"]:
+		covered = false
+	else:
+		for d in item["doors"]:
+			if is_instance_valid(d) and d.is_open:
+				item["opened"] = true  # an opened door uncovers the building for good
+				covered = false
+				break
+		if covered:
+			for w in item["windows"]:
+				if is_instance_valid(w) and w.position.distance_to(pos) < WINDOW_REVEAL_DIST:
+					covered = false  # looking in through a window
 					break
-			if covered:
-				for w in item["windows"]:
-					if is_instance_valid(w) and w.position.distance_to(pos) < WINDOW_REVEAL_DIST:
-						covered = false  # looking in through a window
-						break
-		var a: float = move_toward(float(item["alpha"]), 1.0 if covered else 0.0, delta * 4.0)
-		item["alpha"] = a
-		var node: Node2D = item["node"]
-		node.modulate.a = a
-		node.visible = a > 0.01
+	_fade_roof(item, covered, delta)
+
+
+func _fade_roof(item: Dictionary, covered: bool, delta: float) -> void:
+	var a: float = move_toward(float(item["alpha"]), 1.0 if covered else 0.0, delta * 4.0)
+	item["alpha"] = a
+	var node: Node2D = item["node"]
+	node.modulate.a = a
+	node.visible = a > 0.01
+
+
+## A second-floor roof covers the ground floor's doors and windows too (seen from below), so
+## they get their clickable badge on the outside of that roof, like doors under their own roof.
+## Openings that already have a ground-floor roof keep the side it gave them.
+func _link_openings_below(item: Dictionary) -> void:
+	item["below_linked"] = true
+	var pts: PackedVector2Array = item["pts"]
+	# The building's ground-floor outlines: this roof's own, plus any ground-floor roof under it.
+	var outlines: Array = [pts]
+	var c := MapData.centroid(pts)
+	for other in _roof_items:
+		if int(other["level"]) == MapData.LEVEL_GROUND and Geometry2D.is_point_in_polygon(c, other["pts"]):
+			outlines.append(other["pts"])
+	var doors: Array = []
+	var windows: Array = []
+	for n in _openings.get_children():
+		var op := n as OpeningNode
+		if op == null or op.level != MapData.LEVEL_GROUND:
+			continue
+		var on_building := false
+		for o in outlines:
+			if Geometry2D.is_point_in_polygon(op.position, o) or MapData.dist_to_path(op.position, o, true) < 24.0:
+				on_building = true
+				break
+		if not on_building:
+			continue
+		if op.kind == "door":
+			doors.append(op)
+		else:
+			windows.append(op)
+		if not op.has_badge_side():
+			var probe := op.position + Vector2(0, 30).rotated(op.rotation)
+			op.set_outside(-1.0 if Geometry2D.is_point_in_polygon(probe, pts) else 1.0)
+	item["below_doors"] = doors
+	item["below_windows"] = windows
+
+
+## True when the ground-floor roof `item` lies under a second-floor roof (its centre is inside one).
+func _under_upper_roof(item: Dictionary) -> bool:
+	if not item.has("under_upper"):
+		var c := MapData.centroid(item["pts"])
+		var under := false
+		for other in _roof_items:
+			if int(other["level"]) == MapData.LEVEL_UPPER and Geometry2D.is_point_in_polygon(c, other["pts"]):
+				under = true
+				break
+		item["under_upper"] = under
+	return bool(item["under_upper"])
+
+
+## Seen from the ground floor: the player is looking into the building under the second-floor
+## roof `item`, through one of its ground-floor windows or an open door close by. The roof comes
+## back once they walk away (unlike walking in, which keeps it off).
+func _peeking_below(item: Dictionary, p: Vector2) -> bool:
+	for w in item.get("below_windows", []):
+		if is_instance_valid(w) and (w as OpeningNode).position.distance_to(p) < WINDOW_REVEAL_DIST:
+			return true
+	for d in item.get("below_doors", []):
+		var door := d as OpeningNode
+		if is_instance_valid(door) and door.is_open and door.position.distance_to(p) < WINDOW_REVEAL_DIST:
+			return true
+	return false
+
+
+## True when `p` is inside a ground-floor roof that lies under the second-floor roof `item`
+## (the building's ground floor, which may be drawn a little bigger or smaller than its top floor).
+func _inside_roof_below(item: Dictionary, p: Vector2) -> bool:
+	var c := MapData.centroid(item["pts"])
+	for other in _roof_items:
+		if int(other["level"]) != MapData.LEVEL_GROUND:
+			continue
+		var opts: PackedVector2Array = other["pts"]
+		if Geometry2D.is_point_in_polygon(c, opts) and _in_building(other, p):
+			return true
+	return false
+
+
+## How far inside a roof's outline the player must be to count as indoors. Roof outlines usually
+## overhang the walls, so the spot in front of a closed door can lie under the roof's edge; that
+## must not lift the roof (only an open door, a window, or actually walking in does).
+const INDOOR_MARGIN := 34.0
+
+
+## True when `p` is indoors under roof `item`: inside its outline pulled in by INDOOR_MARGIN
+## (a small roof that would vanish keeps its own outline).
+func _in_building(item: Dictionary, p: Vector2) -> bool:
+	if not item.has("inner"):
+		var pts: PackedVector2Array = item["pts"]
+		var inner: Array = Geometry2D.offset_polygon(pts, -INDOOR_MARGIN, Geometry2D.JOIN_MITER)
+		var keep: Array = []
+		for piece in inner:
+			if (piece as PackedVector2Array).size() >= 3 and _signed_area(piece) * _signed_area(pts) > 0.0:
+				keep.append(piece)
+		item["inner"] = keep if not keep.is_empty() else [pts]
+	for piece in item["inner"]:
+		if Geometry2D.is_point_in_polygon(p, piece):
+			return true
+	return false
 
 
 ## True when `p` is under a roof that is still mostly covering the building (not yet opened,
 ## entered or looked into), i.e. the inside has not been explored.
 func is_unexplored_building(p: Vector2) -> bool:
 	for item in _roof_items:
-		if float(item["alpha"]) > 0.5 and Geometry2D.is_point_in_polygon(p, item["pts"]):
+		if item["level"] == current_level and float(item["alpha"]) > 0.5 and Geometry2D.is_point_in_polygon(p, item["pts"]):
 			return true
 	return false
 
@@ -1451,7 +1923,7 @@ func _link_roof_openings(item: Dictionary) -> void:
 	var windows: Array = []
 	for n in _openings.get_children():
 		var op := n as OpeningNode
-		if op == null:
+		if op == null or op.level != int(item["level"]):
 			continue
 		if not (Geometry2D.is_point_in_polygon(op.position, pts) or MapData.dist_to_path(op.position, pts, true) < 24.0):
 			continue
@@ -1464,7 +1936,7 @@ func _link_roof_openings(item: Dictionary) -> void:
 			windows.append(op)
 	item["doors"] = doors
 	item["windows"] = windows
-	item["opened"] = false
+	item["opened"] = item.get("opened", false)  # keep a roof already lifted (e.g. seen from the other floor)
 
 
 ## Fades tree canopies that cover `pos` so the player stays visible underneath.
@@ -1478,6 +1950,11 @@ func update_canopy_fade(pos: Vector2, delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if physics_enabled:
+		_ent_t += delta
+		if _ent_t >= 0.2:  # characters walk in and out of buildings: re-check who can be seen
+			_ent_t = 0.0
+			_update_characters()
 	if not lighting_enabled or _flicker.is_empty():
 		return
 	_time += delta

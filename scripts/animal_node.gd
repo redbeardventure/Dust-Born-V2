@@ -78,6 +78,8 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
+	if off_level or level != MapRenderer.active_level:
+		return  # another floor: animals only act on the player's level
 	if combat_mode:
 		return  # turn-based fight on: Combat calls take_combat_turn() on this animal's turn
 	var player := get_tree().get_first_node_in_group("player") as Node2D
@@ -110,7 +112,7 @@ var _flee_from := Vector2.ZERO
 
 ## Called for every gunshot (see Projectile.fire).
 func on_gunshot(origin: Vector2, shooter: Node) -> void:
-	if disposition != "flee" or hp <= 0 or shooter == self or _fleeing or _flee_delay > 0.0:
+	if disposition != "flee" or hp <= 0 or shooter == self or _fleeing or _flee_delay > 0.0 or off_level:
 		return
 	if global_position.distance_to(origin) > (aggro_tiles + SHOT_EXTRA_TILES) * Weapons.TILE:
 		return
@@ -173,7 +175,7 @@ func _attack_range() -> float:
 ## True when this (hostile) animal goes for `foe`: the player is inside its aggro range. Walls and
 ## props don't matter: animals smell and hear the player, so a hostile one always starts the fight.
 func _wants_attack(foe: Node2D) -> bool:
-	return hp > 0 and disposition == "hostile" and is_instance_valid(foe) \
+	return hp > 0 and disposition == "hostile" and is_instance_valid(foe) and level == MapRenderer.active_level \
 			and global_position.distance_to(foe.global_position) <= _attack_range()
 
 

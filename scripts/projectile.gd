@@ -95,6 +95,8 @@ func _physics_process(delta: float) -> void:
 	for n in get_tree().get_nodes_in_group("combatants"):
 		if n == shooter or not (n is Node2D) or not n.has_method("take_damage"):
 			continue
+		if "off_level" in n and n.get("off_level"):
+			continue  # on a floor that can't be seen from here: shots pass over / under it
 		var c: Vector2 = n.global_position
 		var hit := Geometry2D.get_closest_point_to_segment(c, a, end)
 		if hit.distance_to(c) <= HIT_RADIUS:
