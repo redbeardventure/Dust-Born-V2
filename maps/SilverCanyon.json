@@ -60,7 +60,7 @@
 		},
 		{
 			"actions": 1,
-			"aggro": 4.0,
+			"aggro": 8.0,
 			"color": "orange",
 			"disposition": "flee",
 			"dmg_max": 7,
@@ -69,8 +69,8 @@
 			"hp": 25,
 			"patrol": [],
 			"pos": [
-				808.36,
-				1114.47
+				98.24,
+				880.53
 			],
 			"species": "deer",
 			"speed": 6,
