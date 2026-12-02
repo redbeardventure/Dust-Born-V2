@@ -755,6 +755,7 @@
 		475.532897949219,
 		1632.05700683594
 	],
+	"stairs": [],
 	"theme": "desert",
 	"version": 2,
 	"walls": [
@@ -892,6 +893,73 @@
 			],
 			"style": "wagon",
 			"width": 6.0
+		},
+		{
+			"closed": false,
+			"flip": true,
+			"points": [
+				[
+					764.44,
+					1184.69
+				],
+				[
+					696.19,
+					1183.12
+				],
+				[
+					693.05,
+					1282.76
+				]
+			],
+			"style": "edge",
+			"width": 4.0
+		},
+		{
+			"closed": false,
+			"flip": true,
+			"points": [
+				[
+					693.83,
+					1360.43
+				],
+				[
+					692.26,
+					1511.84
+				]
+			],
+			"style": "edge",
+			"width": 4.0
+		},
+		{
+			"closed": false,
+			"points": [
+				[
+					762.09,
+					1459.28
+				],
+				[
+					760.52,
+					1512.63
+				]
+			],
+			"style": "edge",
+			"width": 4.0
+		},
+		{
+			"closed": false,
+			"flip": true,
+			"points": [
+				[
+					707.95,
+					808.89
+				],
+				[
+					1267.34,
+					805.75
+				]
+			],
+			"style": "edge",
+			"width": 4.0
 		}
 	]
 }

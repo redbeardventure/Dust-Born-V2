@@ -2034,7 +2034,9 @@ func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
 			item["entered_below"] = true  # went into the ground floor: stays off until they go upstairs
 		var peeking := _peeking_below(item, pos)
 		# Looking at this building's ground floor right now: its second floor isn't drawn over it.
-		item["looking_in"] = in_below or peeking
+		# Uses the full outline (not the indoor margin), so walking along an inside wall keeps the
+		# second floor hidden.
+		item["looking_in"] = in_below or peeking or _under_building_below(item, pos)
 		_fade_roof(item, not peeking and not bool(item.get("entered_below", false)) \
 				and not bool(item.get("opened", false)), delta)
 		return
@@ -2143,6 +2145,19 @@ func _inside_roof_below(item: Dictionary, p: Vector2) -> bool:
 			continue
 		var opts: PackedVector2Array = other["pts"]
 		if Geometry2D.is_point_in_polygon(c, opts) and _in_building(other, p):
+			return true
+	return false
+
+
+## True when `p` is anywhere inside the outline of the second-floor roof `item` or of a
+## ground-floor roof under it (no indoor margin: right up against the walls counts).
+func _under_building_below(item: Dictionary, p: Vector2) -> bool:
+	if Geometry2D.is_point_in_polygon(p, item["pts"]):
+		return true
+	var c := MapData.centroid(item["pts"])
+	for other in _roof_items:
+		if int(other["level"]) == MapData.LEVEL_GROUND and Geometry2D.is_point_in_polygon(c, other["pts"]) \
+				and Geometry2D.is_point_in_polygon(p, other["pts"]):
 			return true
 	return false
 

@@ -166,10 +166,10 @@ func _process(delta: float) -> void:
 ## stairs' top end (local -y). From the lower of its two levels you go up by walking onto the steps
 ## and up them to the top end; from the upper level you walk onto them at the top and down to the
 ## bottom end. Crossing the steps sideways, stepping on and back off, or standing on them does
-## nothing. You arrive just off the far end, facing away, so you never bounce straight back.
+## nothing. Reaching the far end only switches the level; the player isn't moved, and since the
+## walk is re-measured from there you never bounce straight back.
 const STAIRS_END_ZONE := 0.22  # last part of the flight (fraction of its length) that takes you through
 const STAIRS_MIN_TRAVEL := 0.45  # how much of the flight you must have walked along it first
-const STAIRS_ARRIVE_GAP := 16.0  # px past the end of the flight where the player arrives
 
 var _stairs_on: StairsNode = null  # the stairwell the player is standing on
 var _stairs_entry_y := 0.0  # where along it (local y) they stepped on
@@ -224,28 +224,17 @@ func _take_stairs(st: StairsNode) -> void:
 	var up := dest > renderer.current_level
 	_changing_level = true
 	player.set_interact(null)
-	# Arrive just past the end of the flight you climbed toward (top when going up, bottom when
-	# going down), off the steps, so you are on the new floor and can't trigger them again at once.
-	var end_y := -(st.thick * 0.5 + STAIRS_ARRIVE_GAP) if up else st.thick * 0.5 + STAIRS_ARRIVE_GAP
-	var arrive := st.to_global(Vector2(0, end_y))
-	var face := (arrive - st.global_position).normalized()
-	# First the player walks the rest of the flight to the arrival spot (the camera follows as
-	# usual), so nothing jumps when the floor changes.
-	var walk_time := clampf(player.position.distance_to(arrive) / Player.SPEED, 0.15, 0.7)
-	player.slide_to(arrive, walk_time)
+	# The player stays exactly where they are (no walking on or jumping ahead); only the level
+	# changes. They are left at the end of the flight they walked, so to go back they have to walk
+	# the whole flight the other way (see _update_stairs).
 	var tw := create_tween()
-	tw.tween_interval(walk_time + 0.02)
 	tw.tween_callback(func() -> void:
 		# Cross-fade: freeze the last frame of the old floor over the screen, switch floors
 		# underneath, then fade the snapshot out so the new floor shows through (no black between).
 		_level_fade.texture = ImageTexture.create_from_image(get_viewport().get_texture().get_image())
 		_level_fade.modulate.a = 1.0
 		_level_fade.visible = true
-		player.position = arrive
-		player.velocity = Vector2.ZERO
-		if face != Vector2.ZERO:
-			player.facing = face
-		_stairs_on = null
+		_stairs_on = null  # re-read where they stand next frame, as if they just stepped on
 		_set_level(dest)
 		_flash_message("%s the stairs to the %s" % ["Up" if up else "Down", MapData.LEVEL_NAMES[dest].to_lower()]))
 	tw.tween_property(_level_fade, "modulate:a", 0.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
