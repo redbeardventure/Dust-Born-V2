@@ -38,6 +38,12 @@ var current_level := 1
 ## Editor: draw every level at once (the other levels dimmed).
 var show_all_levels := false
 var _last_lifted_upper := ""  # play-test: last _lifted_upper_key() (buildings looked into from below)
+## Play-test: the second floor's solid floor polygons, joined into groups where they touch or
+## overlap ([{polys: [PackedVector2Array], cents: [Vector2]}]), built lazily after the terrain.
+var _floor_groups: Array = []
+var _floor_groups_ok := false
+var _lifted_floors: Array = []  # the groups the player is standing under (not drawn)
+var _lifted_floor_key := ""
 var _stairs := Node2D.new()
 var _lv: Array = []  # [{n: Node, kind: String, level: int, c: Vector2, body: bool, layer: int}]
 var _bg_node: Node2D     # the theme's background
@@ -366,6 +372,14 @@ func _apply_levels() -> void:
 			shown = false  # a building's walls on another level never show through
 		# Drawn: what is shown, plus (play-test, on the ground floor) the whole second floor.
 		var drawn := shown or _upper_drawn_from_ground(lvl, e["c"])
+		if drawn and lvl != current_level and _under_lifted_floor(e["c"]):
+			drawn = false  # the player is standing under this part of the second floor
+		if drawn and lvl != current_level and e.has("links"):
+			# A second-floor wall goes with the floors it stands on: hidden when any of them is.
+			for lc: Vector2 in e["links"]:
+				if not (level_shown(lvl, lc) or _upper_drawn_from_ground(lvl, lc)) or _under_lifted_floor(lc):
+					drawn = false
+					break
 		var kind: String = e["kind"]
 		if kind == "light":
 			(n as Node2D).visible = shown and lighting_enabled
@@ -418,6 +432,94 @@ func _apply_levels() -> void:
 	_update_characters()
 
 
+## Play-test, each frame: while the player on the ground floor stands under a second-floor floor
+## (with or without a roof over it), that floor and everything on it stop being drawn, coming back
+## once they walk out from under it.
+func update_floor_lift(pos: Vector2) -> void:
+	if not physics_enabled or data.is_empty():
+		return
+	if not _floor_groups_ok:
+		_build_floor_groups()
+	var lifted: Array = []
+	var key := ""
+	if current_level == MapData.LEVEL_GROUND and not show_all_levels:
+		for i in _floor_groups.size():
+			var g: Dictionary = _floor_groups[i]
+			var was := _lifted_floors.has(g)
+			for poly: PackedVector2Array in g["polys"]:
+				# Lifts only once the player is properly under it (WALL_BUFFER inside the edge, so
+				# standing against an outside wall doesn't count); stays lifted up to the edge.
+				var under := _in_outline(pos, poly) if was else \
+						(Geometry2D.is_point_in_polygon(pos, poly) and MapData.dist_to_path(pos, poly, true) >= WALL_BUFFER)
+				if under:
+					lifted.append(g)
+					key += "%d," % i
+					break
+	if key != _lifted_floor_key:
+		_lifted_floor_key = key
+		_lifted_floors = lifted
+		_apply_levels()
+
+
+## Joins the second floor's solid floor polygons into groups (touching or overlapping = one floor).
+func _build_floor_groups() -> void:
+	_floor_groups_ok = true
+	_floor_groups.clear()
+	var polys: Array = []
+	for p in data.get("polygons", []):
+		if _lv_of(p) != MapData.LEVEL_UPPER:
+			continue
+		var pts: PackedVector2Array = p["points"]
+		var tdef: Dictionary = MapData.TERRAIN.get(str(p["type"]), {})
+		if pts.size() < 3 or tdef.is_empty() or (tdef["a"] as Color).a < 0.99:
+			continue  # overlays (shadow, moss...) aren't floors
+		polys.append(pts)
+	var n := polys.size()
+	var parent := PackedInt32Array()
+	for i in n:
+		parent.append(i)
+	for i in n:
+		for j in range(i + 1, n):
+			if _polys_touch(polys[i], polys[j]):
+				var a := i
+				while parent[a] != a:
+					a = parent[a]
+				var b := j
+				while parent[b] != b:
+					b = parent[b]
+				if a != b:
+					parent[b] = a
+	var by_root := {}
+	for i in n:
+		var r := i
+		while parent[r] != r:
+			r = parent[r]
+		if not by_root.has(r):
+			by_root[r] = {"polys": [], "cents": []}
+		by_root[r]["polys"].append(polys[i])
+		by_root[r]["cents"].append(MapData.centroid(polys[i]))
+	_floor_groups = by_root.values()
+
+
+static func _polys_touch(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	for g: PackedVector2Array in Geometry2D.offset_polygon(a, 3.0):
+		if not Geometry2D.intersect_polygons(g, b).is_empty():
+			return true
+	return false
+
+
+## True when `p` (something on the second floor) is part of a floor the player is standing under.
+func _under_lifted_floor(p: Vector2) -> bool:
+	for g: Dictionary in _lifted_floors:
+		for c: Vector2 in g["cents"]:
+			if p.distance_to(c) < 0.5:
+				return true  # the floor polygon itself (its centre may lie outside a concave shape)
+		for poly: PackedVector2Array in g["polys"]:
+			if _in_outline(p, poly):
+				return true
+	return false
+
+
 ## NPCs and animals: hidden (and out of the fight) when their level can't be seen from here.
 func _update_characters() -> void:
 	for parent in [_npcs, _animals]:
@@ -427,7 +529,8 @@ func _update_characters() -> void:
 				continue
 			var shown := level_shown(npc.level, npc.global_position)
 			npc.off_level = not shown
-			npc.visible = shown
+			# Not drawn while their floor is lifted off over the player's head.
+			npc.visible = shown and not (npc.level != current_level and _under_lifted_floor(npc.global_position))
 			if not physics_enabled:
 				npc.modulate.a = OTHER_LEVEL_DIM if (show_all_levels and npc.level != current_level) else 1.0
 
@@ -472,6 +575,9 @@ func _clear(node: Node) -> void:
 # ---------------------------------------------------------------- terrain
 
 func rebuild_terrain() -> void:
+	_floor_groups_ok = false
+	_lifted_floors.clear()
+	_lifted_floor_key = ""
 	_clear(_terrain)
 	_purge("terrain")
 	var size: Vector2 = data["size"]
@@ -905,47 +1011,86 @@ func _build_walls() -> void:
 		var pts: PackedVector2Array = w["points"]
 		if pts.size() < 2:
 			continue
-		_wall_target = _walls
-		_wall_level = _lv_of(w)
-		_wall_centre = MapData.centroid(pts)
-		_wall_indoor = _is_building_wall(w)
-		if w.has("under") and _poly_nodes.size() == data["polygons"].size():
-			var holder := _terrain_holder(MapData.wall_under(data, w))
-			if holder != null:
-				_wall_target = holder
-		var closed: bool = w["closed"]
-		var width: float = w["width"]
-		var style: String = w.get("style", "wall")
-		if style == "rail":
-			# Tracks are decoration only: no light occluder, no collision.
-			var rn := RailNode.new()
-			rn.points = pts
-			rn.closed = closed
-			rn.width = width
-			_wall_target.add_child(rn)
-			_wall_layer(rn)
-			_reg(rn, "wall", _wall_level, _wall_centre)
-			continue
-		if style == "edge":
-			_add_edge_piece(pts, closed, bool(w.get("flip", false)))
-			continue
-		# Doors and windows cut a gap in the wall they sit on (same level only).
-		var cuts: Array = []
-		for o in openings:
-			if _lv_of(o) == _wall_level and MapData.dist_to_path(o["pos"], pts, closed) < OPENING_SNAP:
-				cuts.append(o)
-		if cuts.is_empty():
-			_add_wall_piece(pts, closed, width, style)
-			continue
-		var path := PackedVector2Array(pts)
-		if closed:
-			path.append(pts[0])
-		var pieces: Array = [path]
-		for o in cuts:
-			pieces = _cut_pieces(pieces, o["pos"], float(o["width"]) * 0.5)
-		for pc in pieces:
-			_add_wall_piece(pc, false, width, style, true)
+		var first_entry := _lv.size()
+		_build_wall(w, pts, openings)
+		# Second-floor walls follow the floors they stand on: hidden whenever one of those is.
+		var links := _wall_floor_links(w, pts)
+		if not links.is_empty():
+			for i in range(first_entry, _lv.size()):
+				_lv[i]["links"] = links
 	_apply_levels()
+
+
+## Centres of the second-floor floor polygons that wall `w` stands on or runs along.
+func _wall_floor_links(w: Dictionary, pts: PackedVector2Array) -> Array:
+	var out: Array = []
+	if _lv_of(w) != MapData.LEVEL_UPPER:
+		return out
+	var closed: bool = w["closed"]
+	var reach := float(w["width"]) * 0.5 + 8.0
+	for p in data["polygons"]:
+		if _lv_of(p) != MapData.LEVEL_UPPER:
+			continue
+		var fpts: PackedVector2Array = p["points"]
+		var tdef: Dictionary = MapData.TERRAIN.get(str(p["type"]), {})
+		if fpts.size() < 3 or tdef.is_empty() or (tdef["a"] as Color).a < 0.99:
+			continue  # overlays (shadow, moss...) aren't floors
+		var touches := false
+		for q in pts:
+			if Geometry2D.is_point_in_polygon(q, fpts) or MapData.dist_to_path(q, fpts, true) < reach:
+				touches = true
+				break
+		if not touches:
+			for q in fpts:
+				if MapData.dist_to_path(q, pts, closed) < reach:
+					touches = true
+					break
+		if touches:
+			out.append(MapData.centroid(fpts))
+	return out
+
+
+func _build_wall(w: Dictionary, pts: PackedVector2Array, openings: Array) -> void:
+	_wall_target = _walls
+	_wall_level = _lv_of(w)
+	_wall_centre = MapData.centroid(pts)
+	_wall_indoor = _is_building_wall(w)
+	if w.has("under") and _poly_nodes.size() == data["polygons"].size():
+		var holder := _terrain_holder(MapData.wall_under(data, w))
+		if holder != null:
+			_wall_target = holder
+	var closed: bool = w["closed"]
+	var width: float = w["width"]
+	var style: String = w.get("style", "wall")
+	if style == "rail":
+		# Tracks are decoration only: no light occluder, no collision.
+		var rn := RailNode.new()
+		rn.points = pts
+		rn.closed = closed
+		rn.width = width
+		_wall_target.add_child(rn)
+		_wall_layer(rn)
+		_reg(rn, "wall", _wall_level, _wall_centre)
+		return
+	if style == "edge":
+		_add_edge_piece(pts, closed, bool(w.get("flip", false)))
+		return
+	# Doors and windows cut a gap in the wall they sit on (same level only).
+	var cuts: Array = []
+	for o in openings:
+		if _lv_of(o) == _wall_level and MapData.dist_to_path(o["pos"], pts, closed) < OPENING_SNAP:
+			cuts.append(o)
+	if cuts.is_empty():
+		_add_wall_piece(pts, closed, width, style)
+		return
+	var path := PackedVector2Array(pts)
+	if closed:
+		path.append(pts[0])
+	var pieces: Array = [path]
+	for o in cuts:
+		pieces = _cut_pieces(pieces, o["pos"], float(o["width"]) * 0.5)
+	for pc in pieces:
+		_add_wall_piece(pc, false, width, style, true)
 
 
 ## Walls drawn above all terrain take their level's layer (walls under a polygon share its layer).
@@ -2113,9 +2258,11 @@ func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
 			item["entered_below"] = true  # went into the ground floor: stays off until they go upstairs
 		var peeking := _peeking_below(item, pos)
 		# Looking at this building's ground floor right now: its second floor isn't drawn over it.
-		# Uses the full outline (not the indoor margin), so walking along an inside wall keeps the
-		# second floor hidden.
-		item["looking_in"] = in_below or peeking or _under_building_below(item, pos)
+		# Starts only once really inside (or seeing in through an open door / window); after that
+		# the full outline keeps it hidden, so walking along an inside wall doesn't bring the
+		# second floor back. Standing against an outside wall never counts.
+		var was_in := bool(item.get("looking_in", false))
+		item["looking_in"] = in_below or peeking or (was_in and _under_building_below(item, pos))
 		# Whenever the second floor is hidden (looking_in), its roof lifts with it.
 		_fade_roof(item, not bool(item["looking_in"]) and not bool(item.get("entered_below", false)) \
 				and not bool(item.get("opened", false)), delta)
@@ -2139,7 +2286,7 @@ func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
 				break
 		if covered:
 			for w in item["windows"]:
-				if is_instance_valid(w) and w.position.distance_to(pos) < WINDOW_REVEAL_DIST:
+				if is_instance_valid(w) and _sees_through(w, pos):
 					covered = false  # looking in through a window
 					break
 	# A ground-floor roof touching a second floor that is hidden right now (the player is looking
@@ -2265,13 +2412,29 @@ func _under_upper_roof(item: Dictionary) -> bool:
 ## back once they walk away (unlike walking in, which keeps it off).
 func _peeking_below(item: Dictionary, p: Vector2) -> bool:
 	for w in item.get("below_windows", []):
-		if is_instance_valid(w) and (w as OpeningNode).position.distance_to(p) < WINDOW_REVEAL_DIST:
+		if is_instance_valid(w) and _sees_through(w, p):
 			return true
 	for d in item.get("below_doors", []):
 		var door := d as OpeningNode
-		if is_instance_valid(door) and door.is_open and door.position.distance_to(p) < WINDOW_REVEAL_DIST:
+		if is_instance_valid(door) and door.is_open and _sees_through(door, p):
 			return true
 	return false
+
+
+## True when someone at `p` can see in through window / open door `op`: within WINDOW_REVEAL_DIST
+## and in front of it. A window needs the player straight in front (within its width plus
+## WINDOW_FRONT_SLACK); an open door allows a cone off the wall (~60 degrees either side).
+func _sees_through(op: OpeningNode, p: Vector2) -> bool:
+	if op.position.distance_to(p) >= WINDOW_REVEAL_DIST:
+		return false
+	var l := op.to_local(p)  # local x runs along the wall, y straight out of it
+	var out := absf(l.y) - op.thick * 0.5
+	if out < 2.0:
+		return absf(l.x) < op.width * 0.5  # in the opening itself
+	if op.kind == "window":
+		# A window: only from right in front of it (within its width, plus a little slack).
+		return absf(l.x) <= op.width * 0.5 + WINDOW_FRONT_SLACK
+	return absf(l.x) <= op.width * 0.5 + out * 1.7
 
 
 ## True when `p` is inside a ground-floor roof that lies under the second-floor roof `item`
@@ -2304,6 +2467,10 @@ func _under_building_below(item: Dictionary, p: Vector2) -> bool:
 ## an edge (the right and bottom edges read as outside), which made the second floor flicker into
 ## view when standing against those walls.
 const OUTLINE_TOLERANCE := 12.0
+
+## How far (px) inside a second-floor floor's edge the player must be before it lifts off over
+## them. Keeps a player pressed against the outside of a wall from seeing in.
+const WALL_BUFFER := 10.0
 
 
 ## `p` is inside the polygon `pts` or right on / against its edge.
@@ -2345,6 +2512,8 @@ func is_unexplored_building(p: Vector2) -> bool:
 
 ## How close (px) the player must be to a window for its building's roof to lift.
 const WINDOW_REVEAL_DIST := 90.0
+## How far (px) past either end of a window the player can stand and still count as in front of it.
+const WINDOW_FRONT_SLACK := 8.0
 
 
 ## Finds the doors and windows set into (or inside) a roof's outline, once per roof.

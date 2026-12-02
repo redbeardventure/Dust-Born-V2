@@ -29,6 +29,8 @@ var level := 1  # MapData level this opening is on; only the player's level bloc
 var _door_body: StaticBody2D
 
 var is_open := false
+var _ever_opened := false  # play-test: opened at least once (no more orange border)
+const UNOPENED_COLOR := Color(1.0, 0.55, 0.1, 0.95)
 var broken := false   # window whose glass has been shot out (shots and sight pass; walking is still blocked)
 const SHARD_LIFE := 0.8
 var _shards: Array = []  # flying glass: {p, v, r, s} in local space
@@ -230,6 +232,7 @@ func open(from: Vector2, kicked: bool = false) -> void:
 	if kind != "door" or is_open:
 		return
 	is_open = true
+	_ever_opened = true  # drops the orange "unopened" border for good
 	_kicked = kicked
 	var side := signf(to_local(from).y)
 	if side == 0.0:
@@ -372,6 +375,11 @@ func _draw_door() -> void:
 		var post := Rect2(Vector2(sx * w * 0.5 - 2.5, -t * 0.5), Vector2(5.0, t))
 		draw_rect(post, Color("3a2818"))
 		draw_rect(post, edge, false, 1.0)
+	if physics and not _ever_opened and not is_open:
+		# Play-test: a door that hasn't been opened yet gets an orange border.
+		var hl := Rect2(-w * 0.5 - 3.0, -t * 0.5 - 3.0, w + 6.0, t + 6.0)
+		draw_rect(hl, Color(1.0, 0.55, 0.1, 0.25))
+		draw_rect(hl, UNOPENED_COLOR, false, 2.0)
 	if _flash > 0.0:  # kick impact
 		var a := _flash / 0.25
 		for i in 6:

@@ -82,6 +82,7 @@ func _process(delta: float) -> void:
 	_check_game_over()
 	renderer.update_canopy_fade(player.position, delta)
 	renderer.update_roof_fade(player.position, delta)
+	renderer.update_floor_lift(player.position)
 	for op in get_tree().get_nodes_in_group("openings"):
 		(op as OpeningNode).update_badge(player.global_position, player.level)
 	_update_ammo()
