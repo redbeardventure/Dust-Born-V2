@@ -45,8 +45,10 @@ static func shadow_color(alpha: float) -> Color:
 ## kept separate so they don't show up in the terrain dropdown.
 static var ROOFS: Dictionary = {
 	"roof_shingle": {"label": "Wood shingles", "a": Color("5e3f27"), "b": Color("84603c"), "freq": 0.06, "outline": Color(0.08, 0.05, 0.03, 0.9), "planks": false, "plank_w": 16, "vertical": false, "speckle": 0.02},
+	# Rough weathered wooden planks, like a frontier shack roof seen from above (boards run down the slope).
+	"roof_wood": {"label": "Wood planks (weathered)", "a": Color("5a4634"), "b": Color("8a7358"), "freq": 0.05, "outline": Color(0.08, 0.06, 0.04, 0.9), "planks": false, "plank_w": 16, "vertical": true, "cracks": true, "patch": 0.08, "speckle": 0.04},
 	"roof_shake_dark": {"label": "Dark shakes", "a": Color("33271d"), "b": Color("4d3b2b"), "freq": 0.07, "outline": Color(0.04, 0.03, 0.02, 0.9), "planks": false, "plank_w": 16, "vertical": false, "speckle": 0.03},
-	"roof_tile_red": {"label": "Red clay tiles", "a": Color("9a4a33"), "b": Color("c26a47"), "freq": 0.05, "outline": Color(0.25, 0.08, 0.05, 0.9), "planks": false, "plank_w": 32, "vertical": true, "speckle": 0.02},
+	"roof_tile_red": {"label": "Red clay tiles", "a": Color("9a4a33"), "b": Color("c26a47"), "freq": 0.05, "outline": Color(0.25, 0.08, 0.05, 0.9), "planks": false, "plank_w": 16, "seg": 64, "vertical": true, "speckle": 0.02},
 	# Barrel (Spanish) clay tiles: rows of half-round tiles, see get_texture's "barrel_tile" pattern.
 	"roof_barrel_red": {"label": "Barrel tiles: crimson", "a": Color("7e1826"), "b": Color("a82838"), "freq": 0.05, "outline": Color(0.22, 0.03, 0.06, 0.95), "planks": false, "barrel_tile": 16, "course": 16, "speckle": 0.0},
 	"roof_barrel_terracotta": {"label": "Barrel tiles: terracotta", "a": Color("a24c28"), "b": Color("cc723a"), "freq": 0.05, "outline": Color(0.28, 0.1, 0.04, 0.95), "planks": false, "barrel_tile": 16, "course": 16, "speckle": 0.0},
@@ -62,7 +64,7 @@ static var ROOFS: Dictionary = {
 	# (instead of tiling it in world space) so the border and dark opening always line up.
 	"roof_chimney": {"label": "Chimney top", "shape": "flat", "fit": true, "chimney": 0.22, "a": Color("2e2e30"), "b": Color("4a4a4d"), "freq": 0.08, "outline": Color(0.05, 0.05, 0.06, 0.95), "planks": false, "speckle": 0.03},
 	"roof_scale_orange": {"label": "Fish-scale tiles: orange", "a": Color("b8501f"), "b": Color("e88a45"), "freq": 0.05, "outline": Color(0.28, 0.1, 0.04, 0.95), "planks": false, "scale": 16, "speckle": 0.0},
-	"roof_scale_slate": {"label": "Fish-scale slate: dark", "a": Color("2c2c2e"), "b": Color("4d4c4a"), "freq": 0.06, "outline": Color(0.04, 0.04, 0.04, 0.95), "planks": false, "scale": 32, "speckle": 0.02},
+	"roof_scale_slate": {"label": "Fish-scale slate: dark", "a": Color("2c2c2e"), "b": Color("4d4c4a"), "freq": 0.06, "outline": Color(0.04, 0.04, 0.04, 0.95), "planks": false, "scale": 16, "speckle": 0.02},
 	"roof_scale_brown": {"label": "Fish-scale shingles: brown", "a": Color("4a3326"), "b": Color("7a5a40"), "freq": 0.06, "outline": Color(0.08, 0.05, 0.03, 0.95), "planks": false, "scale": 16, "speckle": 0.02},
 	"roof_barrel_mossy": {"label": "Barrel tiles: mossy", "a": Color("a24c28"), "b": Color("cc723a"), "freq": 0.04, "outline": Color(0.2, 0.1, 0.05, 0.95), "planks": false, "barrel_tile": 16, "course": 16, "moss": Color("6f9a82"), "moss_t": 0.55, "speckle": 0.0},
 	"roof_barrel_rustic": {"label": "Barrel tiles: rustic brown (small)", "a": Color("5a3b2a"), "b": Color("8e6a48"), "freq": 0.07, "outline": Color(0.1, 0.06, 0.04, 0.95), "planks": false, "barrel_tile": 8, "course": 16, "speckle": 0.03},
@@ -76,7 +78,7 @@ static var ROOFS: Dictionary = {
 	"roof_straw_gold": {"label": "Golden straw thatch", "a": Color("a8873c"), "b": Color("d9b95e"), "freq": 0.14, "outline": Color(0.28, 0.2, 0.06, 0.85), "planks": false, "speckle": 0.16},
 	"roof_shingle_grey": {"label": "Weathered grey shingles", "a": Color("45423e"), "b": Color("6b675f"), "freq": 0.07, "outline": Color(0.05, 0.05, 0.04, 0.9), "planks": false, "plank_w": 16, "vertical": false, "speckle": 0.03},
 	"roof_copper": {"label": "Weathered copper", "a": Color("3f7a68"), "b": Color("6fb09a"), "freq": 0.05, "outline": Color(0.08, 0.2, 0.17, 0.9), "planks": false, "plank_w": 32, "vertical": true, "speckle": 0.03},
-	"roof_tile_brown": {"label": "Brown clay tiles", "a": Color("5b3a2a"), "b": Color("84563b"), "freq": 0.05, "outline": Color(0.12, 0.06, 0.04, 0.9), "planks": false, "plank_w": 32, "vertical": true, "speckle": 0.02},
+	"roof_tile_brown": {"label": "Brown clay tiles", "a": Color("5b3a2a"), "b": Color("84563b"), "freq": 0.05, "outline": Color(0.12, 0.06, 0.04, 0.9), "planks": false, "plank_w": 16, "seg": 64, "vertical": true, "speckle": 0.02},
 	# --- burning buildings. "embers" = glowing colour painted along cracks (see get_texture), "ember_w" = crack width ---
 	"roof_burning": {"label": "Burning: shingles ablaze", "a": Color("1e1612"), "b": Color("4a2c1c"), "freq": 0.07, "outline": Color(0.03, 0.02, 0.02, 0.95), "planks": false, "plank_w": 16, "vertical": false, "patch": 0.1, "embers": Color("ff8a1f"), "ember_w": 0.05, "speckle": 0.05},
 	"roof_charred": {"label": "Burnt: charred shingles", "a": Color("14110f"), "b": Color("332a24"), "freq": 0.07, "outline": Color(0.02, 0.02, 0.02, 0.95), "planks": false, "plank_w": 16, "vertical": false, "patch": 0.16, "speckle": 0.05},
@@ -183,21 +185,22 @@ static var THEMES: Dictionary = {
 		"background": "grass",
 		"ambient": Color(0.62, 0.64, 0.72),
 		"terrain": ["grass", "grass_dark", "dirt", "stone", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "wood_braced", "wood_vertical", "canvas_red", "dark", "carpet", "water", "shadow", "moss", "blood"],
-		"props": ["weapon", "tree", "bush", "rock", "barrel", "crate", "table", "round_table", "well", "torch", "fireplace"],
+		"props": ["weapon", "xp", "chimney_smoke", "chimney_stone", "chimney_metal", "tree", "bush", "rock", "boulder_tan", "boulder_tan_slab", "boulder_tan_cluster", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "barrel", "crate", "table", "round_table", "well", "torch", "fireplace",
+				"grave_headstone", "grave_cross_stone", "grave_cross_wood", "grave_fresh", "grave_hole"],
 	},
 	"train": {
 		"label": "Train / Rail yard",
 		"background": "rail_dirt",
 		"ambient": Color(0.84, 0.82, 0.82),
 		"terrain": ["rail_dirt", "gravel", "grass", "grass_dark", "cliff", "river", "train_wood", "wood_planks_dark", "wood_deck", "wood_braced", "train_black", "train_blue", "train_red", "steel", "shadow", "blood"],
-		"props": ["weapon", "locomotive", "coal_car", "smoke", "wisp_smoke", "bench", "window", "crate", "barrel", "torch", "tree", "bush", "rock"],
+		"props": ["weapon", "xp", "locomotive", "coal_car", "smoke", "wisp_smoke", "bench", "window", "crate", "barrel", "torch", "tree", "bush", "rock"],
 	},
 	"desert": {
 		"label": "Desert ruins",
 		"background": "sand",
 		"ambient": Color(0.95, 0.88, 0.76),
 		"terrain": ["sand", "sand_dune", "sandstone", "ruin_tile", "oasis", "stone", "dark", "wood_planks_light", "driftwood", "canvas_red", "shadow"],
-		"props": ["weapon", "cactus", "palm", "pillar", "broken_pillar", "rubble", "rock", "crate", "barrel", "table", "round_table", "torch"],
+		"props": ["weapon", "xp", "cactus", "palm", "pillar", "broken_pillar", "rubble", "rock", "boulder_tan", "boulder_tan_slab", "boulder_tan_cluster", "crate", "barrel", "table", "round_table", "torch"],
 		"scatter": ["cactus", "rock", "rubble"],
 	},
 	"snow": {
@@ -205,7 +208,7 @@ static var THEMES: Dictionary = {
 		"background": "snow",
 		"ambient": Color(0.72, 0.8, 0.95),
 		"terrain": ["snow", "snow_deep", "ice", "frozen_dirt", "icy_water", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "stone", "shadow"],
-		"props": ["weapon", "pine", "snowdrift", "campfire", "stump", "rock", "crate", "barrel", "table", "round_table", "torch"],
+		"props": ["weapon", "xp", "pine", "snowdrift", "campfire", "stump", "rock", "crate", "barrel", "table", "round_table", "torch"],
 		"scatter": ["pine", "rock", "snowdrift"],
 	},
 	"town": {
@@ -213,7 +216,8 @@ static var THEMES: Dictionary = {
 		"background": "grass",
 		"ambient": Color(0.86, 0.86, 0.9),
 		"terrain": ["grass", "grass_dark", "dirt", "cobble", "plaza", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "wood_braced", "wood_vertical", "dock_weathered", "dock_vertical", "canvas_red", "stone", "carpet", "water", "shadow"],
-		"props": ["weapon", "stall", "fountain", "lamppost", "cart", "haybale", "well", "tree", "bush", "barrel", "crate", "table", "round_table", "torch", "fireplace", "rock"],
+		"props": ["weapon", "xp", "chimney_smoke", "chimney_stone", "chimney_metal", "stall", "fountain", "lamppost", "cart", "haybale", "hay_pile", "well", "tree", "bush", "barrel", "crate", "table", "round_table", "torch", "fireplace", "rock",
+				"grave_headstone", "grave_cross_stone", "grave_cross_wood", "grave_fresh", "grave_hole"],
 		"scatter": ["tree", "rock", "bush"],
 	},
 	"coast": {
@@ -221,7 +225,7 @@ static var THEMES: Dictionary = {
 		"background": "ocean",
 		"ambient": Color(0.82, 0.86, 0.95),
 		"terrain": ["ocean", "lagoon", "sand", "cliff", "stone", "plaza", "wood", "dark", "sewer", "deck_ship", "dock_weathered", "dock_vertical", "driftwood", "wood_vertical", "canvas_red", "shadow"],
-		"props": ["weapon", "palm", "rock", "crate", "barrel", "table", "round_table", "lamppost", "torch", "bush"],
+		"props": ["weapon", "xp", "palm", "rock", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "crate", "barrel", "table", "round_table", "lamppost", "torch", "bush"],
 		"scatter": ["rock", "palm"],
 	},
 	"swamp": {
@@ -229,7 +233,7 @@ static var THEMES: Dictionary = {
 		"background": "mud",
 		"ambient": Color(0.56, 0.68, 0.62),
 		"terrain": ["mud", "swamp_grass", "bog", "algae", "mist", "moss", "wood", "wood_planks_dark", "wood_worn", "wood_deck", "dock_weathered", "dock_vertical", "driftwood", "dirt", "shadow", "blood"],
-		"props": ["weapon", "dead_tree", "reeds", "lilypad", "mushroom", "stump", "rock", "bush", "crate", "barrel", "torch"],
+		"props": ["weapon", "xp", "dead_tree", "reeds", "lilypad", "mushroom", "stump", "rock", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "bush", "crate", "barrel", "torch"],
 		"scatter": ["dead_tree", "stump", "reeds"],
 	},
 	# A wagon is built from parts: a "Wagon: floor boards" polygon for the bed, "Wagon side boards"
@@ -239,7 +243,7 @@ static var THEMES: Dictionary = {
 		"background": "trail_dust",
 		"ambient": Color(0.9, 0.86, 0.8),
 		"terrain": ["trail_dust", "wagon_ruts", "grass", "grass_dark", "dirt", "mud", "wagon_boards", "wood_planks_dark", "wood_worn", "wagon_rug", "carpet", "canvas_red", "water", "shadow"],
-		"props": ["weapon", "wagon_wheel", "wagon_hitch", "wagon_seat", "trunk", "bedroll", "sacks", "wagon_lantern", "barrel", "crate", "campfire", "haybale", "stump", "rock", "bush", "tree"],
+		"props": ["weapon", "xp", "wagon_wheel", "wagon_hitch", "wagon_seat", "trunk", "bedroll", "sacks", "wagon_lantern", "barrel", "crate", "campfire", "haybale", "hay_pile", "stump", "rock", "bush", "tree"],
 		"scatter": ["tree", "rock", "bush"],
 	},
 	# Raided village: scorched ground, glowing embers, fires on and around the buildings. Pair the
@@ -249,7 +253,8 @@ static var THEMES: Dictionary = {
 		"background": "burnt_grass",
 		"ambient": Color(0.62, 0.52, 0.5),
 		"terrain": ["burnt_grass", "scorched_earth", "ash", "embers_ground", "lava_cracks", "dirt", "grass_dark", "charred_planks", "burning_planks", "scorched_stone", "wood", "wood_worn", "wood_planks_dark", "stone", "cobble", "shadow", "blood"],
-		"props": ["weapon", "building_fire", "small_fire", "burning_barrel", "charred_beams", "burnt_tree", "rubble", "smoke", "wisp_smoke", "barrel", "crate", "cart", "haybale", "well", "table", "round_table", "torch", "rock", "bush"],
+		"props": ["weapon", "xp", "building_fire", "small_fire", "burning_barrel", "charred_beams", "burnt_tree", "rubble", "smoke", "wisp_smoke", "barrel", "crate", "cart", "haybale", "hay_pile", "well", "table", "round_table", "torch", "rock", "bush",
+				"grave_cross_wood", "grave_fresh", "grave_hole"],
 		"scatter": ["burnt_tree", "rubble", "small_fire"],
 	},
 }
@@ -263,6 +268,10 @@ const WALL_STYLES := {
 	"hull": ["Train hull", 16.0],
 	"rail": ["Rail track", 70.0],
 	"wagon": ["Wagon side boards", 6.0],
+	"splintered": ["Splintered wood", 9.0],
+	"stone_brick": ["Stone brick (gray)", 12.0],
+	# One-way edge: invisible in play, a purple arrowed line in the editor (see EdgeNode).
+	"edge": ["Edge (one-way)", 4.0],
 	# Fences (see FenceNode): low, see-through, projectiles fly over them.
 	"fence": ["Fence: wooden", 4.0],
 	"fence_cap": ["Fence: capped posts", 4.0],
@@ -272,7 +281,7 @@ const WALL_STYLES := {
 	"fence_panel": ["Fence: stone panels", 6.0],
 	"fence_rubble": ["Fence: low stone", 14.0],
 }
-const WALL_STYLE_ORDER := ["wall", "basic", "hull", "rail", "wagon", "fence", "fence_cap", "fence_iron",
+const WALL_STYLE_ORDER := ["wall", "basic", "hull", "rail", "wagon", "splintered", "stone_brick", "edge", "fence", "fence_cap", "fence_iron",
 		"fence_cube", "fence_ball", "fence_panel", "fence_rubble"]
 
 
@@ -281,7 +290,7 @@ static func is_fence(style: String) -> bool:
 	return style.begins_with("fence")
 
 ## Overhead smoke props: drawn above everything, unlit, with an editable opacity.
-const SMOKE_PROPS := ["smoke", "wisp_smoke"]
+const SMOKE_PROPS := ["smoke", "wisp_smoke", "chimney_smoke"]
 
 ## radius = selection/footprint size, solid = collision radius (0 = walk-through)
 static var PROPS: Dictionary = {
@@ -292,9 +301,27 @@ static var PROPS: Dictionary = {
 	"coal_car": {"defence": 0.80, "label": "Coal tender", "radius": 100.0, "solid": 0.0, "rect": Vector2(190, 190)},
 	"smoke": {"label": "Smoke (overhead)", "radius": 90.0, "solid": 0.0, "fade": true},
 	"wisp_smoke": {"label": "Smoke 2 (overhead)", "radius": 100.0, "solid": 0.0, "fade": true},
+	"chimney_smoke": {"label": "Chimney smoke (overhead)", "radius": 40.0, "solid": 0.0, "fade": true},
+	# Chimney tops, placed on a roof: drawn above the roofs (roof_top), square stone with a black flue or a round metal pipe.
+	"chimney_stone": {"label": "Chimney (Stone)", "radius": 22.0, "solid": 0.0, "roof_top": true},
+	"chimney_metal": {"label": "Chimney (Metal)", "radius": 14.0, "solid": 0.0, "roof_top": true},
 	"bench": {"defence": 0.30, "low": true, "label": "Train bench", "radius": 38.0, "solid": 0.0, "rect": Vector2(70, 28)},
 	"window": {"label": "Window", "radius": 24.0, "solid": 0.0},
 	"rock": {"defence": 0.60, "label": "Rock", "radius": 34.0, "solid": 28.0},
+	# Faceted tan sandstone boulders (canyon / desert look).
+	"boulder_tan": {"defence": 0.70, "label": "Boulder (Tan, large)", "radius": 38.0, "solid": 30.0},
+	"boulder_tan_slab": {"defence": 0.50, "low": true, "label": "Boulder (Tan, slab)", "radius": 40.0, "solid": 0.0, "rect": Vector2(70, 40)},
+	"boulder_tan_cluster": {"defence": 0.50, "label": "Boulder (Tan, cluster)", "radius": 36.0, "solid": 22.0},
+	# Graves: long side along Y, marker at the -Y end (rotate to turn them). Markers are low cover.
+	"grave_headstone": {"defence": 0.40, "low": true, "label": "Grave: headstone", "radius": 16.0, "solid": 0.0, "rect": Vector2(28, 10)},
+	"grave_cross_stone": {"defence": 0.30, "low": true, "label": "Grave: stone cross", "radius": 12.0, "solid": 0.0, "rect": Vector2(20, 6)},
+	"grave_cross_wood": {"defence": 0.10, "low": true, "see_through": true, "label": "Grave: wooden cross", "radius": 18.0, "solid": 0.0},
+	"grave_fresh": {"label": "Grave: fresh dirt pile", "radius": 30.0, "solid": 0.0},
+	"grave_hole": {"label": "Grave: open hole", "radius": 34.0, "solid": 0.0},
+	# The same boulders standing in water, with a foam band and ripples round them. Place on water terrain.
+	"boulder_tan_water": {"defence": 0.70, "label": "Boulder in water (Tan, large)", "radius": 44.0, "solid": 28.0},
+	"boulder_tan_water_slab": {"defence": 0.50, "low": true, "label": "Boulder in water (Tan, slab)", "radius": 46.0, "solid": 0.0, "rect": Vector2(66, 38)},
+	"boulder_tan_water_cluster": {"defence": 0.50, "label": "Boulder in water (Tan, cluster)", "radius": 42.0, "solid": 20.0},
 	"barrel": {"defence": 0.35, "low": true, "label": "Barrel", "radius": 14.0, "solid": 12.0},
 	"crate": {"defence": 0.50, "low": true, "label": "Crate", "radius": 18.0, "solid": 16.0},
 	"table": {"defence": 0.40, "low": true, "see_through": true, "label": "Table", "radius": 40.0, "solid": 30.0},
@@ -340,6 +367,8 @@ static var PROPS: Dictionary = {
 	# A gun lying on the ground. Which one is the prop's "loot" value (a key in Weapons.PLAYER_CHOICES).
 	# In play-test it glows and bobs; walking over it picks it up.
 	"weapon": {"label": "Weapon pickup", "radius": 16.0, "solid": 0.0},
+	# XP lying on the ground; the amount is the prop's "xp" value (set in the editor).
+	"xp": {"label": "XP pickup", "radius": 12.0, "solid": 0.0, "no_shadow": true},
 	# desert
 	"cactus": {"label": "Cactus", "radius": 24.0, "solid": 10.0},
 	"palm": {"defence": 0.25, "label": "Palm tree", "radius": 64.0, "solid": 8.0, "fade": true},
@@ -363,6 +392,7 @@ static var PROPS: Dictionary = {
 	"lamppost": {"label": "Lamppost (light)", "radius": 12.0, "solid": 6.0, "light": {"r": 300.0, "c": Color(1.0, 0.85, 0.5), "e": 1.0}},
 	"cart": {"defence": 0.40, "low": true, "label": "Cart", "radius": 46.0, "solid": 0.0, "rect": Vector2(84, 52)},
 	"haybale": {"defence": 0.45, "low": true, "label": "Hay bale", "radius": 24.0, "solid": 18.0},
+	"hay_pile": {"label": "Hay pile (loose)", "radius": 26.0, "solid": 0.0},
 	# swamp
 	"dead_tree": {"defence": 0.25, "label": "Dead tree", "radius": 48.0, "solid": 7.0, "fade": true},
 	"reeds": {"label": "Reeds", "radius": 28.0, "solid": 0.0},
@@ -449,12 +479,9 @@ const NPC_DISPOSITIONS := {
 const ANIMALS := {
 	"rat": {"move": 4, "xp": 2, "label": "Rat", "hp": 6, "dmg_min": 1, "dmg_max": 3, "aggro": 3.0, "speed": 85.0, "size": 0.6, "color": Color("6b4430")},
 	"snake": {"move": 3, "xp": 4, "label": "Snake", "hp": 8, "dmg_min": 4, "dmg_max": 8, "aggro": 2.0, "speed": 70.0, "size": 0.8, "color": Color("c4622d")},
-	"dog": {"move": 5, "xp": 5, "label": "Dog", "hp": 15, "dmg_min": 2, "dmg_max": 5, "aggro": 5.0, "speed": 105.0, "size": 0.8, "color": Color("a5764a")},
-	"coyote": {"move": 5, "xp": 8, "label": "Coyote", "hp": 18, "dmg_min": 3, "dmg_max": 6, "aggro": 6.0, "speed": 115.0, "size": 0.85, "color": Color("b09060")},
 	"deer": {"move": 6, "xp": 12, "label": "Deer", "hp": 25, "dmg_min": 3, "dmg_max": 7, "aggro": 4.0, "speed": 125.0, "size": 1.2, "color": Color("a97c58")},
 	"horse": {"move": 6, "xp": 10, "label": "Horse", "hp": 40, "dmg_min": 3, "dmg_max": 8, "aggro": 3.0, "speed": 130.0, "size": 1.3, "color": Color("7a4a2b")},
-	"wolf": {"move": 5, "xp": 15, "label": "Wolf", "hp": 30, "dmg_min": 5, "dmg_max": 10, "aggro": 8.0, "speed": 120.0, "size": 1.0, "color": Color("7d8189")},
-	"bear": {"move": 4, "xp": 40, "label": "Bear", "hp": 80, "dmg_min": 10, "dmg_max": 20, "aggro": 5.0, "speed": 85.0, "size": 1.6, "color": Color("5a3d2b")},
+	"boar": {"move": 5, "xp": 22, "label": "Boar", "hp": 45, "dmg_min": 6, "dmg_max": 12, "aggro": 5.0, "speed": 110.0, "size": 1.15, "color": Color("5b4332")},
 }
 ## Body colour choices for snakes (key -> [label, colour]). The default is the original orange.
 const SNAKE_COLORS := {
@@ -490,7 +517,9 @@ static func animal_colors(species: String) -> Dictionary:
 
 static func animal_color_default(species: String) -> String:
 	return HORSE_COLOR_DEFAULT if species == "horse" else SNAKE_COLOR_DEFAULT
-const ANIMAL_DEFAULT := "wolf"
+const ANIMAL_DEFAULT := "boar"
+## Species whose size can be changed in the editor (the "Size" box in the Animal bar).
+const ANIMAL_SIZEABLE := ["horse", "snake", "boar"]
 const ANIMAL_DISPOSITIONS := {
 	"friendly": "Friendly",
 	"hostile": "Hostile",
@@ -562,6 +591,44 @@ static func level_shown(d: Dictionary, viewer_level: int, level: int, p: Vector2
 	if level == LEVEL_BASEMENT or viewer_level == LEVEL_BASEMENT:
 		return false
 	return not in_building(d, level, p)
+
+
+## True when a floor lies between two points on different levels, so nobody can shoot or target
+## through it. The floors are the terrain polygons of every level above the lower one, up to and
+## including the higher one (the second floor's polygons are the ceiling of the ground floor, and
+## so on). Translucent overlays (shadow, moss, blood) are not floors. A stairwell joining the two
+## levels is an opening: a point standing in one is not blocked by the floor around it.
+static func floor_between(d: Dictionary, level_a: int, pa: Vector2, level_b: int, pb: Vector2) -> bool:
+	if level_a == level_b:
+		return false
+	var lo := mini(level_a, level_b)
+	var hi := maxi(level_a, level_b)
+	for s in d.get("stairs", []):
+		var sl := level_of(s)
+		var st := clampi(int(s.get("to", LEVEL_UPPER)), LEVEL_BASEMENT, LEVEL_UPPER)
+		if mini(sl, st) > lo or maxi(sl, st) < hi:
+			continue  # these stairs don't join the two levels
+		var half := Vector2(float(s.get("width", 56.0)), float(s.get("depth", 80.0))) * 0.5
+		for p in [pa, pb]:
+			var l: Vector2 = ((p as Vector2) - (s["pos"] as Vector2)).rotated(-float(s.get("rot", 0.0)))
+			if absf(l.x) <= half.x and absf(l.y) <= half.y:
+				return false
+	for poly in d.get("polygons", []):
+		var lv := level_of(poly)
+		if lv <= lo or lv > hi:
+			continue
+		var pts: PackedVector2Array = poly["points"]
+		if pts.size() < 3:
+			continue
+		var tdef: Dictionary = TERRAIN.get(str(poly["type"]), {})
+		if tdef.is_empty() or (tdef["a"] as Color).a < 0.99:
+			continue  # overlays don't make a floor
+		if Geometry2D.is_point_in_polygon(pa, pts) or Geometry2D.is_point_in_polygon(pb, pts):
+			return true
+		for i in pts.size():
+			if Geometry2D.segment_intersects_segment(pa, pb, pts[i], pts[(i + 1) % pts.size()]) != null:
+				return true
+	return false
 
 
 ## Stairs join two levels. The object sits on `level` and leads to `to`; it also shows on the
@@ -694,6 +761,10 @@ static func polygon_removed(d: Dictionary, idx: int) -> void:
 const LOOT_PROPS := ["barrel", "crate", "trunk"]
 ## The weapon pickup prop keeps the gun it shows in its "loot" field.
 const WEAPON_PROP := "weapon"
+## XP on the ground: the prop's "xp" field (int) is how much the player gets for walking over it.
+## In play-test it becomes a normal XP box (see XpDrop).
+const XP_PROP := "xp"
+const XP_PROP_DEFAULT := 10
 
 
 static func new_prop(type: String, pos: Vector2, scale: float = 1.0, rot: float = 0.0, seed_v: int = -1, loot: String = "none", locked: bool = false) -> Dictionary:
@@ -817,7 +888,7 @@ static func get_texture(type: String) -> Texture2D:
 				c = c.lightened(tone * 0.14) if tone > 0.0 else c.darkened(-tone * 0.2)
 				if u % pw < 2:
 					c = c.darkened(0.5)
-				elif ((w + board * 97) % 128) < 2:
+				elif ((w + board * 97) % int(def.get("seg", 128))) < 2:  # seg = joint spacing along a board (divides 256)
 					c = c.darkened(0.4)
 				if def.get("cracks", false) and absf(v - 0.5) < 0.012:
 					c = c.darkened(0.55)
@@ -1100,6 +1171,8 @@ static func to_dict(d: Dictionary) -> Dictionary:
 		var wo := {"points": _pack(w["points"]), "closed": w["closed"], "width": w["width"], "style": w.get("style", "wall")}
 		if w.has("under"):
 			wo["under"] = int(w["under"])  # only written for walls placed below some polygon
+		if bool(w.get("flip", false)):
+			wo["flip"] = true  # edge walls: the passable side is swapped
 		out["walls"].append(wo)
 	for pr in d["props"]:
 		var pos: Vector2 = pr["pos"]
@@ -1110,6 +1183,8 @@ static func to_dict(d: Dictionary) -> Dictionary:
 			po["locked"] = true
 		if not is_equal_approx(float(pr.get("opacity", 1.0)), 1.0):
 			po["opacity"] = snappedf(float(pr["opacity"]), 0.01)  # only written when changed
+		if str(pr.get("type", "")) == XP_PROP:
+			po["xp"] = int(pr.get("xp", XP_PROP_DEFAULT))
 		if pr.has("light"):  # per-prop light override, only written when edited
 			var pl: Dictionary = pr["light"]
 			po["light"] = {"radius": pl["radius"], "color": (pl["color"] as Color).to_html(false), "energy": pl["energy"], "flicker": pl["flicker"], "npc_shadow": bool(pl.get("npc_shadow", false))}
@@ -1214,6 +1289,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 		d["walls"].append(new_wall(_unpack(w.get("points", [])), bool(w.get("closed", false)), float(w.get("width", 12.0)), str(w.get("style", "wall"))))
 		if w.has("under"):
 			d["walls"][d["walls"].size() - 1]["under"] = int(w["under"])
+		if bool(w.get("flip", false)):
+			d["walls"][d["walls"].size() - 1]["flip"] = true
 	for pr in j.get("props", []):
 		if not PROPS.has(str(pr.get("type", "tree"))):
 			continue  # prop type no longer exists (e.g. removed horses / cattle): drop it
@@ -1225,6 +1302,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 			d["props"][d["props"].size() - 1]["light"] = {"radius": float(pl.get("radius", 300.0)), "color": Color(str(pl.get("color", "ffbf73"))), "energy": float(pl.get("energy", 1.0)), "flicker": bool(pl.get("flicker", true)), "npc_shadow": bool(pl.get("npc_shadow", false))}
 		if pr.has("opacity"):
 			d["props"][d["props"].size() - 1]["opacity"] = clampf(float(pr["opacity"]), 0.0, 1.0)
+		if str(pr.get("type", "")) == XP_PROP:
+			d["props"][d["props"].size() - 1]["xp"] = maxi(int(pr.get("xp", XP_PROP_DEFAULT)), 1)
 		if int(pr.get("group", 0)) > 0:  # read here: skipped props would break a by-index match
 			d["props"][d["props"].size() - 1]["group"] = int(pr["group"])
 		if int(pr.get("level", LEVEL_GROUND)) != LEVEL_GROUND:  # same reason as the group above

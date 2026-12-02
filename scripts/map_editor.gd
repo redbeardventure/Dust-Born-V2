@@ -16,7 +16,7 @@ const TOOL_HINTS := [
 	"LIGHT: click to place a light with the settings on the left.",
 	"SPAWN: click to set the player start position.",
 	"NPC: click to place a non-player character with the settings at the top. Select it, then use 'Draw patrol area' to set where it wanders.",
-	"ANIMAL: click to place an animal (rat, wolf...) with the settings at the top. Hostile animals attack when you come closer than their aggro range; friendly ones leave you alone until hurt. Select an animal, then use 'Draw patrol area' to set where it wanders.",
+	"ANIMAL: click to place an animal (rat, boar...) with the settings at the top. Hostile animals attack when you come closer than their aggro range; friendly ones leave you alone until hurt. Select an animal, then use 'Draw patrol area' to set where it wanders.",
 	"DOOR / WINDOW: click on a wall to set a door or window into it (it snaps to the wall and cuts a gap). Windows let light through; doors can be opened or kicked open in play-test.",
 	"ROOF: click to add points. Click the first point, press Enter or right-click to close. Roofs sit above everything. In play-test the whole roof lifts when one of its doors is opened (and stays off), while the player is near one of its windows, or when the player walks under it (a roof with no doors then stays off too). Use the roof button below the tools to show / hide them.",
 	"STAIRS: click to place a stairwell on the level you are editing (the level buttons at the bottom, or keys 0 / 1 / 2). Use the settings at the top to pick the level it leads to. It shows on both levels it joins; in play-test, walking onto it takes the player to the other level. Q / E rotate it; the arrow shows the way up.",
@@ -83,6 +83,7 @@ var prop_loot_opt: OptionButton
 var prop_weapon_opt: OptionButton
 var prop_loot_row: HBoxContainer
 var prop_lock_check: CheckBox
+var prop_xp_spin: SpinBox  # XP prop: how much XP it gives
 var opacity_slider: HSlider
 var prop_loot_panel: PanelContainer
 var radius_slider: HSlider
@@ -92,6 +93,7 @@ var flicker_check: CheckBox
 var npc_shadow_check: CheckBox
 var light_box: PanelContainer
 var wall_width: SpinBox
+var wall_flip: CheckBox
 var snap_check: CheckBox
 var grid_check: CheckBox
 var light_check: CheckBox
@@ -632,6 +634,9 @@ func _build_prop_bar() -> void:
 	prop_weapon_opt.item_selected.connect(_on_prop_weapon)
 	_row(prop_loot_row, "Weapon", prop_weapon_opt, 52)
 	prop_lock_check = _check(prop_loot_row, "Locked (needs a key)", false, _on_prop_locked)
+	# XP prop: whole number of XP the player gets for picking it up.
+	prop_xp_spin = _spin(prop_loot_row, "XP", 1, 9999, MapData.XP_PROP_DEFAULT, 1, _on_prop_xp)
+	prop_xp_spin.rounded = true
 	# Opacity (smoke only) sits in this second line so the main bar doesn't run off-screen.
 	opacity_slider = _slider(prop_loot_row, "Opacity", 0.05, 1.0, 1.0, 0.05, _on_prop_opacity)
 	opacity_slider.custom_minimum_size.x = 160
@@ -1294,8 +1299,8 @@ func _build_animal_bar() -> void:
 	animal_saddle_check.tooltip_text = "Horses only: the horse wears a saddle"
 	animal_saddle_check.disabled = MapData.ANIMAL_DEFAULT != "horse"
 	animal_scale_spin = _spin(row3, "Size", 0.5, 2.0, 1.0, 0.05, changed)
-	animal_scale_spin.tooltip_text = "Horses only: size multiplier (1 = normal)"
-	animal_scale_spin.editable = MapData.ANIMAL_DEFAULT == "horse"
+	animal_scale_spin.tooltip_text = "Horses, snakes and boars only: size multiplier (1 = normal)"
+	animal_scale_spin.editable = MapData.ANIMAL_DEFAULT in MapData.ANIMAL_SIZEABLE
 	(animal_scale_spin.get_parent().get_child(0) as Label).custom_minimum_size.x = 30.0
 	animal_patrol_btn = _button(row3, "Draw patrol area", _start_patrol_draw)
 	animal_clear_patrol_btn = _button(row3, "Clear patrol", _clear_patrol)
@@ -1315,7 +1320,7 @@ func _on_animal_species(i: int) -> void:
 	animal_aggro_spin.set_value_no_signal(def["aggro"])
 	_fill_animal_colors(str(MapData.ANIMALS.keys()[i]), "")
 	animal_saddle_check.disabled = MapData.ANIMALS.keys()[i] != "horse"
-	animal_scale_spin.editable = MapData.ANIMALS.keys()[i] == "horse"
+	animal_scale_spin.editable = str(MapData.ANIMALS.keys()[i]) in MapData.ANIMAL_SIZEABLE
 	animal_scale_spin.set_value_no_signal(1.0)
 	_on_animal_changed()
 
@@ -1350,7 +1355,7 @@ func _animal_from_ui(p: Vector2) -> Dictionary:
 	a["facing"] = float(animal_facing_spin.value)
 	a["stay"] = animal_stay_check.button_pressed
 	a["saddle"] = animal_saddle_check.button_pressed
-	a["scale"] = float(animal_scale_spin.value) if str(a["species"]) == "horse" else 1.0
+	a["scale"] = float(animal_scale_spin.value) if str(a["species"]) in MapData.ANIMAL_SIZEABLE else 1.0
 	return a
 
 
@@ -1387,6 +1392,12 @@ func _build_wall_bar() -> void:
 	wall_style_opt.item_selected.connect(_on_wall_style)
 	_row(row, "Wall style", wall_style_opt)
 	wall_width = _spin(row, "Wall width", 4, 120, 12, 1, _on_wall_width)
+	wall_flip = CheckBox.new()
+	wall_flip.text = "Flip direction (edge)"
+	wall_flip.tooltip_text = "Edge walls: swap the side the player can cross from. The purple arrows show the way through."
+	wall_flip.toggled.connect(_on_wall_flip)
+	row.add_child(wall_flip)
+	_update_wall_flip_visible()
 
 
 ## Centred row at the top of the screen that holds the contextual bars.
@@ -2010,6 +2021,8 @@ func _sync_ui() -> void:
 		"wall":
 			wall_width.set_value_no_signal(data["walls"][sel_idx]["width"])
 			wall_style_opt.select(maxi(MapData.WALL_STYLE_ORDER.find(data["walls"][sel_idx].get("style", "wall")), 0))
+			wall_flip.set_pressed_no_signal(bool(data["walls"][sel_idx].get("flip", false)))
+			_update_wall_flip_visible()
 		"prop":
 			var pr: Dictionary = data["props"][sel_idx]
 			if not prop_keys.has(pr["type"]):
@@ -2025,6 +2038,8 @@ func _sync_ui() -> void:
 			prop_loot_opt.select(maxi(MapData.NPC_LOOT.keys().find(str(pr.get("loot", "none"))), 0))
 			if pr["type"] == MapData.WEAPON_PROP:
 				prop_weapon_opt.select(maxi(Weapons.PLAYER_CHOICES.find(str(pr.get("loot", "pistol"))), 0))
+			if pr["type"] == MapData.XP_PROP:
+				prop_xp_spin.set_value_no_signal(int(pr.get("xp", MapData.XP_PROP_DEFAULT)))
 			prop_lock_check.set_pressed_no_signal(bool(pr.get("locked", false)))
 			opacity_slider.set_value_no_signal(float(pr.get("opacity", 1.0)))
 			var pl := MapData.prop_light(pr)  # "(light)" props edit their light with the same controls
@@ -2076,7 +2091,7 @@ func _sync_ui() -> void:
 			animal_saddle_check.set_pressed_no_signal(bool(a.get("saddle", false)))
 			animal_saddle_check.disabled = a["species"] != "horse"
 			animal_scale_spin.set_value_no_signal(float(a.get("scale", 1.0)))
-			animal_scale_spin.editable = a["species"] == "horse"
+			animal_scale_spin.editable = str(a["species"]) in MapData.ANIMAL_SIZEABLE
 		"opening":
 			var o: Dictionary = data["openings"][sel_idx]
 			opening_kind_opt.select(maxi(MapData.OPENING_KINDS.keys().find(o["kind"]), 0))
@@ -2163,6 +2178,8 @@ func _prop_icon(key: String) -> Texture2D:
 	node.seed_v = 1
 	if key == MapData.WEAPON_PROP:
 		node.loot = "pistol"  # the dropdown preview shows a gun
+	elif key == MapData.XP_PROP:
+		node.xp_amount = MapData.XP_PROP_DEFAULT
 	var rad: float = MapData.PROPS[key]["radius"]
 	var s := (PROP_ICON_PX * 0.42) / maxf(rad, 1.0)
 	node.scale = Vector2(s, s)
@@ -2288,6 +2305,21 @@ func _on_wall_style(i: int) -> void:
 		data["walls"][sel_idx]["width"] = def_w
 		renderer.rebuild_walls()
 	wall_width.set_value_no_signal(def_w)
+	_update_wall_flip_visible()
+
+
+func _update_wall_flip_visible() -> void:
+	if wall_flip == null:
+		return
+	wall_flip.visible = _wall_style() == "edge"
+
+
+func _on_wall_flip(on: bool) -> void:
+	if _ui_lock or sel_kind != "wall":
+		return  # with nothing selected it just sets the direction for the next edge drawn
+	push_undo()
+	data["walls"][sel_idx]["flip"] = on
+	renderer.rebuild_walls()
 
 
 func _set_tool(t: int) -> void:
@@ -2322,6 +2354,10 @@ func _on_prop_selected(i: int) -> void:
 	data["props"][sel_idx].erase("light")  # a different prop type starts from its own light defaults
 	var was_weapon: bool = data["props"][sel_idx]["type"] == MapData.WEAPON_PROP
 	data["props"][sel_idx]["type"] = prop_keys[i]
+	if prop_keys[i] == MapData.XP_PROP:
+		data["props"][sel_idx]["xp"] = maxi(int(prop_xp_spin.value), 1)
+	else:
+		data["props"][sel_idx].erase("xp")
 	if prop_keys[i] == MapData.WEAPON_PROP:
 		data["props"][sel_idx]["loot"] = Weapons.PLAYER_CHOICES[maxi(prop_weapon_opt.selected, 0)]
 	elif was_weapon or not MapData.LOOT_PROPS.has(prop_keys[i]):
@@ -2348,6 +2384,14 @@ func _on_prop_weapon(i: int) -> void:
 	renderer.rebuild_props()  # shows the newly chosen gun
 
 
+func _on_prop_xp(v: float) -> void:
+	if _ui_lock or sel_kind != "prop" or data["props"][sel_idx]["type"] != MapData.XP_PROP:
+		return
+	push_undo("prop_xp")
+	data["props"][sel_idx]["xp"] = maxi(int(v), 1)
+	renderer.rebuild_props()  # shows the new amount
+
+
 func _on_prop_locked(on: bool) -> void:
 	if _ui_lock or sel_kind != "prop":
 		return
@@ -2366,9 +2410,10 @@ func _update_prop_loot_row() -> void:
 		key = _prop_key()
 	var is_weapon := key == MapData.WEAPON_PROP
 	var is_smoke := MapData.SMOKE_PROPS.has(key)
-	prop_loot_panel.visible = prop_bar.visible and (MapData.LOOT_PROPS.has(key) or is_weapon or is_smoke)
+	prop_loot_panel.visible = prop_bar.visible and (MapData.LOOT_PROPS.has(key) or is_weapon or is_smoke or key == MapData.XP_PROP)
 	prop_loot_opt.get_parent().visible = MapData.LOOT_PROPS.has(key)  # the weapon prop has its own dropdown
 	prop_weapon_opt.get_parent().visible = is_weapon
+	prop_xp_spin.get_parent().visible = key == MapData.XP_PROP
 	prop_lock_check.visible = key == "crate" or key == "trunk"  # barrels have no lid to lock
 	opacity_slider.get_parent().visible = is_smoke
 
@@ -3042,7 +3087,10 @@ func _finish_path(closed: bool) -> void:
 		if pts.size() < 2:
 			return
 		push_undo()
-		data["walls"].append(_stamp(MapData.new_wall(pts, closed and pts.size() >= 3, wall_width.value, _wall_style())))
+		var new_w := MapData.new_wall(pts, closed and pts.size() >= 3, wall_width.value, _wall_style())
+		if _wall_style() == "edge" and wall_flip.button_pressed:
+			new_w["flip"] = true
+		data["walls"].append(_stamp(new_w))
 		renderer.rebuild_walls()
 		_select("wall", data["walls"].size() - 1)
 
@@ -3063,6 +3111,8 @@ func _place_prop(p: Vector2) -> void:
 	var new_pr := MapData.new_prop(_prop_key(), p, sc, rot, -1, loot, lock_it)
 	if MapData.SMOKE_PROPS.has(_prop_key()):
 		new_pr["opacity"] = opacity_slider.value
+	if _prop_key() == MapData.XP_PROP:
+		new_pr["xp"] = maxi(int(prop_xp_spin.value), 1)
 	if _tool_prop_emits_light():  # use the light controls' values for this prop
 		new_pr["light"] = {"radius": radius_slider.value, "color": light_color.color, "energy": energy_slider.value, "flicker": flicker_check.button_pressed, "npc_shadow": npc_shadow_check.button_pressed}
 	data["props"].append(_stamp(new_pr))

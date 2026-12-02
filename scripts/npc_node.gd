@@ -11,6 +11,8 @@ const FRIENDLY_COL := Color("4caf5a")
 const HOSTILE_COL := Color("c93a3a")
 const MAX_HP := 40
 const SIGHT_MASK := 1  # walls, props and closed doors block line of sight; water does not
+const ANIMAL_MASK := 16  # physics layer of living animals' solid bodies: they block walking, not sight or shots
+const NO_ANIMALS_MASK := 0xFFFFFFEF  # "everything but animals", for static queries (path grid, path smoothing)
 const FOV_DEGREES := 120.0  # hostile NPCs only notice the player inside this arc in front of them
 const REACTION := 0.6  # seconds between first seeing the player and the first shot
 
@@ -159,6 +161,9 @@ func _process(delta: float) -> void:
 		_target = _random_patrol_point()
 		_wait = _rng.randf_range(0.3, 1.0)
 		return
+	if _animal_ahead(_aim, step.length()):
+		_wait = _rng.randf_range(0.3, 0.8)  # an animal is in the way: pause, then try again
+		return
 	position += step
 	queue_redraw()
 
@@ -302,9 +307,21 @@ func _walk_route(goal: Vector2, speed: float, delta: float) -> bool:
 	_aim = dir  # faces where it walks
 	if not _facing_ready():
 		return false  # turn on the spot first
-	global_position += dir * minf(speed * delta, to.length())
-	queue_redraw()
+	var step_len := minf(speed * delta, to.length())
+	# An animal in the way: sidestep around it, or wait if boxed in.
+	for turn in [0.0, 0.7, -0.7]:
+		var d := dir.rotated(turn)
+		if not _animal_ahead(d, step_len):
+			global_position += d * step_len
+			queue_redraw()
+			break
 	return false
+
+
+## True when a living animal's body is within `dist` (+ a margin) of this character along `dir`.
+func _animal_ahead(dir: Vector2, dist: float) -> bool:
+	var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * (dist + 12.0), ANIMAL_MASK)
+	return not get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
 
 # ---------------------------------------------------------------- turn-based combat (see combat.gd)
@@ -396,6 +413,8 @@ func sight_mask() -> int:
 func can_see(foe: Node2D, max_dist: float, over_low := false) -> bool:
 	if off_level or hp <= 0 or not is_instance_valid(foe) or global_position.distance_to(foe.global_position) > max_dist:
 		return false
+	if MapRenderer.floor_blocks(self, foe):
+		return false  # a floor is in between: no shooting through it
 	var hit := _sight_ray(global_position, foe.global_position, SIGHT_MASK if over_low else sight_mask())
 	return hit.is_empty() or hit["collider"] == foe
 
@@ -493,9 +512,7 @@ func _draw_guard_marker() -> void:
 ## Amber shadows behind crates and barrels show until the NPC is alerted in a fight (see
 ## sight_mask): then it looks over them and the cone reaches past them again.
 func _draw_fov() -> void:
-	# Hearing circle: faint yellow ring (gunshots inside it pull this NPC into the fight).
-	draw_circle(Vector2.ZERO, HEARING_RANGE, Color(1.0, 0.9, 0.3, 0.04))
-	draw_arc(Vector2.ZERO, HEARING_RANGE, 0.0, TAU, 72, Color(1.0, 0.9, 0.3, 0.45), 1.5)
+	# The hearing circle (HEARING_RANGE) is no longer drawn; it only matters for gunshot alerts.
 	var half := deg_to_rad(FOV_DEGREES) * 0.5
 	var a0 := _facing.angle()
 	var reach := Combat.JOIN_RANGE
@@ -521,35 +538,15 @@ func _draw_fov() -> void:
 		full.append(dir * reach)
 
 	# Visible: a fan of thin triangles (one big polygon can fail to triangulate with jagged edges).
-	var vis_col := Color(1.0, 0.2, 0.2, 0.32)
+	var vis_col := Color(1.0, 0.2, 0.2, 0.12)
 	for k in FOV_RAYS:
 		_tri(Vector2.ZERO, seen[k], seen[k + 1], vis_col)
-	# Blocked: from where the view stops out to full reach. Grey behind walls and tall props,
-	# amber behind low props (crates, barrels...) that hide you only until the fight starts.
-	var wall_shade := Color(0.12, 0.12, 0.18, 0.50)
-	var low_shade := Color(1.0, 0.65, 0.15, 0.40)
-	for k in FOV_RAYS:
-		var b1: String = by[k]
-		var b2: String = by[k + 1]
-		if b1 == "" and b2 == "":
-			continue
-		var shade := low_shade if (b1 == "low" or b2 == "low") else wall_shade
-		_tri(seen[k], full[k], full[k + 1], shade)
-		_tri(seen[k], full[k + 1], seen[k + 1], shade)
-
-	# Outline: red where the view is open, a thick edge where something blocks it
-	# (orange for walls, yellow for low props).
-	draw_line(Vector2.ZERO, seen[0], Color(1.0, 0.3, 0.3, 0.9), 1.5)
-	draw_line(Vector2.ZERO, seen[FOV_RAYS], Color(1.0, 0.3, 0.3, 0.9), 1.5)
-	for k in FOV_RAYS:
-		var b1: String = by[k]
-		var b2: String = by[k + 1]
-		if b1 != "" and b1 == b2:
-			var c := Color(1.0, 0.85, 0.2, 0.95) if b1 == "low" else Color(1.0, 0.55, 0.15, 0.95)
-			draw_line(seen[k], seen[k + 1], c, 3.0)
-		else:
-			draw_line(seen[k], seen[k + 1], Color(1.0, 0.3, 0.3, 0.9), 1.5)
-	draw_polyline(full, Color(0.6, 0.6, 0.7, 0.55), 1.0)  # how far it would see with nothing in the way
+	# Nothing is drawn for the blocked part of the view (behind walls / props) or for the full
+	# reach: only the open red area and a faint edge.
+	var edge_col := Color(1.0, 0.3, 0.3, 0.3)
+	draw_line(Vector2.ZERO, seen[0], edge_col, 1.5)
+	draw_line(Vector2.ZERO, seen[FOV_RAYS], edge_col, 1.5)
+	draw_polyline(seen, edge_col, 1.5)
 
 
 ## Draws a filled triangle, skipping slivers with no area (they make the renderer log errors).
@@ -610,7 +607,7 @@ func take_combat_turn(foe: Node2D) -> void:
 	if step <= 4.0:
 		return
 	var dest := global_position + _aim * step
-	var q := PhysicsRayQueryParameters2D.create(global_position, dest + _aim * 12.0, SIGHT_MASK | 2 | Projectile.LOW_MASK)
+	var q := PhysicsRayQueryParameters2D.create(global_position, dest + _aim * 12.0, SIGHT_MASK | 2 | Projectile.LOW_MASK | ANIMAL_MASK)
 	var hit := get_world_2d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
 		dest = (hit["position"] as Vector2) - _aim * 14.0
@@ -639,7 +636,7 @@ func _walk_to_sight(foe: Node2D) -> void:
 		for f in [0.25, 0.5, 0.75, 1.0]:
 			var dist: float = move_px() * float(f)
 			var cand := global_position + dir * dist
-			var q := PhysicsRayQueryParameters2D.create(global_position, cand + dir * 12.0, SIGHT_MASK | 2 | Projectile.LOW_MASK)
+			var q := PhysicsRayQueryParameters2D.create(global_position, cand + dir * 12.0, SIGHT_MASK | 2 | Projectile.LOW_MASK | ANIMAL_MASK)
 			if not space.intersect_ray(q).is_empty() or _water_at(cand):
 				break  # blocked this way; farther points along it are too
 			var d := cand.distance_to(foe.global_position)
@@ -676,7 +673,7 @@ func idle_step() -> float:
 		var to := _target - position
 		var dir := to.normalized()
 		var dist := minf(IDLE_STEP, to.length())
-		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * (dist + 12.0), SIGHT_MASK | 2 | Projectile.LOW_MASK)
+		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * (dist + 12.0), SIGHT_MASK | 2 | Projectile.LOW_MASK | ANIMAL_MASK)
 		var hit := get_world_2d().direct_space_state.intersect_ray(q)
 		if not hit.is_empty():
 			dist = minf(dist, global_position.distance_to(hit["position"]) - 14.0)
@@ -702,6 +699,8 @@ func _visible_foe() -> Node2D:
 	var reach := float(Weapons.RANGED[weapon]["range"]) * 0.85
 	if global_position.distance_to(foe.global_position) > reach:
 		return null
+	if MapRenderer.floor_blocks(self, foe):
+		return null  # a floor is in between
 	if not _engaged and not in_view_arc(foe):
 		return null  # not noticed yet; once engaged the NPC keeps tracking the player
 	var hit := _sight_ray(global_position, foe.global_position, sight_mask())

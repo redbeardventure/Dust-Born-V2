@@ -19,13 +19,38 @@ const ICE_TINT := Color(0.55, 0.8, 1.0)
 const MODS := {
 	"double": {"label": "Double Bullet", "cost": 30, "color": Color(1.0, 0.82, 0.3),
 			"desc": "Each shot fires twice."},
-	"fire": {"label": "Fire Bullet", "cost": 25, "color": Color(1.0, 0.45, 0.2),
+	"fire": {"label": "Fire Bullet", "cost": 25, "color": Color(1.0, 0.45, 0.2), "hidden": true,
 			"desc": "Sets the target alight: 3 burn ticks of 25% of the hit's damage."},
-	"ice": {"label": "Ice Bullet", "cost": 25, "color": Color(0.5, 0.8, 1.0),
+	"ice": {"label": "Ice Bullet", "cost": 25, "color": Color(0.5, 0.8, 1.0), "hidden": true,
 			"desc": "Chills the target: half movement for 10 seconds."},
 	"range": {"label": "Longer Range", "cost": 20, "color": Color(0.5, 0.9, 0.5),
 			"desc": "+50% range."},
+	"dust_bowl": {"label": "Dust Bowl", "cost": 30, "color": Color(0.82, 0.65, 0.35), "only": "pistol",
+			"desc": "Every 3rd, 4th or 5th shot is a tumbleweed that rolls toward the enemy for double damage."},
 }
+
+const WEED_MIN_SHOTS := 3       # "Dust Bowl": a tumbleweed replaces every 3rd to 5th shot
+const WEED_MAX_SHOTS := 5
+const WEED_SPEED := 280.0       # px/s: a slow roll
+const WEED_DAMAGE_MUL := 2.0
+
+
+## Whether the mod may be fitted to this weapon (a mod with "only" is limited to that weapon).
+static func allowed(id: String, weapon: String) -> bool:
+	return MODS.has(id) and not bool(MODS[id].get("hidden", false)) and str(MODS[id].get("only", weapon)) == weapon
+
+
+## Dust Bowl: counts one shot by `shooter` and returns true when this one is the tumbleweed.
+static func weed_due(shooter: Node) -> bool:
+	var left := int(shooter.get_meta("weed_left", 0))
+	if left <= 0:
+		left = randi_range(WEED_MIN_SHOTS, WEED_MAX_SHOTS)
+	left -= 1
+	if left > 0:
+		shooter.set_meta("weed_left", left)
+		return false
+	shooter.set_meta("weed_left", randi_range(WEED_MIN_SHOTS, WEED_MAX_SHOTS))
+	return true
 
 
 ## The weapon's boxes, always SLOTS long ("" for an empty box).
@@ -52,7 +77,7 @@ static func is_fitted(mods: Dictionary, weapon: String, id: String) -> bool:
 
 ## Fits `id` into box `slot` (replacing what was there). Returns false if it is not allowed.
 static func fit(mods: Dictionary, weapon: String, slot: int, id: String) -> bool:
-	if not MODS.has(id) or slot < 0 or slot >= SLOTS:
+	if not allowed(id, weapon) or slot < 0 or slot >= SLOTS:
 		return false
 	var arr := slots(mods, weapon)
 	if arr.has(id) and arr[slot] != id:

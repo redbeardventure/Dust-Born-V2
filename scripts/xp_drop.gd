@@ -46,6 +46,20 @@ static func spawn_split(parent: Node, pos: Vector2, total: int) -> void:
 		parent.add_child(d)
 
 
+## A single box of `total` XP already resting at `pos` (no hop), e.g. an XP prop placed on the map.
+static func spawn_resting(parent: Node, pos: Vector2, total: int) -> void:
+	if total <= 0 or parent == null:
+		return
+	var d := XpDrop.new()
+	d.amount = total
+	d._from = pos
+	d._rest = pos
+	d.position = pos
+	d.z_index = 12
+	d._t = POP_TIME + randf() * 2.0  # past the hop; random bob phase so boxes don't move in step
+	parent.add_child(d)
+
+
 func _ready() -> void:
 	# Unshaded so the box stays bright on night maps, plus a small blue light on the ground.
 	var mat := CanvasItemMaterial.new()

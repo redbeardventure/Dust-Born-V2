@@ -272,7 +272,7 @@ func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	weapon = "pistol"  # every play-test starts with the revolver in hand
 	Loadout.apply_to(self)  # gold left over and weapons bought on the purchase screen
-	collision_mask = 1 | 2 | Projectile.LOW_MASK  # world + water + low props
+	collision_mask = 1 | 2 | Projectile.LOW_MASK | NpcNode.ANIMAL_MASK  # world + water + low props + animals
 	add_to_group("combatants")
 	add_to_group("player")
 	_spawn = position
@@ -569,6 +569,7 @@ func _build_grid() -> void:
 	var shape := CircleShape2D.new()
 	shape.radius = 11.0
 	q.shape = shape
+	q.collision_mask = NpcNode.NO_ANIMALS_MASK  # animals move: they are not part of the static path grid
 	q.exclude = [get_rid()]
 	for y in rows:
 		for x in cols:
@@ -589,6 +590,7 @@ func refresh_nav(area: Rect2) -> void:
 	var shape := CircleShape2D.new()
 	shape.radius = 11.0
 	q.shape = shape
+	q.collision_mask = NpcNode.NO_ANIMALS_MASK
 	q.exclude = [get_rid()]
 	var lo := _cell(area.position)
 	var hi := _cell(area.end)
@@ -2093,7 +2095,8 @@ func cycle_target() -> void:
 	var list: Array = []
 	for g in ["npcs", "containers"]:
 		for n in get_tree().get_nodes_in_group(g):
-			if is_instance_valid(n) and not bool(n.get("off_level")) and global_position.distance_to(n.global_position) <= _target_range(n):
+			if is_instance_valid(n) and not bool(n.get("off_level")) and global_position.distance_to(n.global_position) <= _target_range(n) \
+					and not MapRenderer.floor_blocks(self, n):
 				list.append(n)
 	if list.is_empty():
 		set_target(null)
@@ -2125,7 +2128,7 @@ func hostile_targets() -> Array:
 	for n in get_tree().get_nodes_in_group("npcs"):
 		if not is_instance_valid(n) or n.is_queued_for_deletion() or int(n.get("hp")) <= 0 or bool(n.get("off_level")):
 			continue
-		if n.get("disposition") != "hostile":
+		if n.get("disposition") != "hostile" or MapRenderer.floor_blocks(self, n):
 			continue
 		if in_fight.has(n) or global_position.distance_to(n.global_position) <= _target_range(n):
 			list.append(n)
@@ -2240,6 +2243,8 @@ func _update_auto_target() -> void:
 			continue
 		if rend != null and rend.is_unexplored_building(npc.global_position):
 			continue  # inside a building that hasn't been opened or looked into yet
+		if MapRenderer.floor_blocks(self, npc):
+			continue  # a floor is in between
 		var d := global_position.distance_to(npc.global_position)
 		if d <= best_d:
 			best_d = d
@@ -2260,8 +2265,8 @@ func _npc_at(p: Vector2) -> Node2D:
 	var best: Node2D = null
 	var best_d := CLICK_RADIUS
 	for n in get_tree().get_nodes_in_group("npcs"):
-		if bool(n.get("off_level")):
-			continue  # hidden: on a floor this level can't see
+		if bool(n.get("off_level")) or MapRenderer.floor_blocks(self, n):
+			continue  # hidden: on a floor this level can't see, or a floor is in between
 		var d: float = p.distance_to(n.global_position)
 		if d < best_d:
 			best_d = d
@@ -2278,7 +2283,8 @@ func _on_target_defeated(npc: Node) -> void:
 func _update_target() -> void:
 	if not is_instance_valid(target):
 		target = null  # also covers a freed reference, which isn't == null
-	elif target.is_queued_for_deletion() or bool(target.get("off_level")) or global_position.distance_to(target.global_position) > _target_range(target):
+	elif target.is_queued_for_deletion() or bool(target.get("off_level")) or global_position.distance_to(target.global_position) > _target_range(target) \
+			or MapRenderer.floor_blocks(self, target):
 		set_target(null)
 	_reticle.visible = target != null
 	if target != null:
@@ -2364,6 +2370,7 @@ func _smooth_path(from: Vector2, pts: PackedVector2Array) -> PackedVector2Array:
 	var shape := CircleShape2D.new()
 	shape.radius = 10.5
 	q.shape = shape
+	q.collision_mask = NpcNode.NO_ANIMALS_MASK
 	q.exclude = [get_rid()]
 	var out := PackedVector2Array()
 	var anchor := from

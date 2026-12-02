@@ -44,7 +44,7 @@ var _saw_hostile := false  # (maps without bounties) a hostile NPC has been aliv
 var _game_over := false
 var _destinations: Array = []  # map polygons of type "destination": {points, coins?, bounties?}
 var _changing_level := false
-var _level_fade: ColorRect  # black flash over the game while changing level
+var _level_fade: TextureRect  # snapshot of the old floor, cross-faded into the new one while changing level
 var _stairs_note_until := 0  # Time.get_ticks_msec() before which the "no stairs in a fight" hint stays quiet
 var _dest_hint_until := 0      # Time.get_ticks_msec() before which the "can't leave yet" hint stays quiet
 var _win_title := ""           # overrides the victory heading (set for destination wins)
@@ -218,7 +218,7 @@ func _stairs_text(st: StairsNode) -> String:
 	return "Stairs %s to the %s" % ["up" if dest > renderer.current_level else "down", MapData.LEVEL_NAMES[dest].to_lower()]
 
 
-## Fades out, switches the map and the player to the level at the other end, fades back in.
+## Switches the map and the player to the level at the other end, cross-fading from the old floor.
 func _take_stairs(st: StairsNode) -> void:
 	var dest := st.destination(renderer.current_level)
 	var up := dest > renderer.current_level
@@ -229,9 +229,18 @@ func _take_stairs(st: StairsNode) -> void:
 	var end_y := -(st.thick * 0.5 + STAIRS_ARRIVE_GAP) if up else st.thick * 0.5 + STAIRS_ARRIVE_GAP
 	var arrive := st.to_global(Vector2(0, end_y))
 	var face := (arrive - st.global_position).normalized()
+	# First the player walks the rest of the flight to the arrival spot (the camera follows as
+	# usual), so nothing jumps when the floor changes.
+	var walk_time := clampf(player.position.distance_to(arrive) / Player.SPEED, 0.15, 0.7)
+	player.slide_to(arrive, walk_time)
 	var tw := create_tween()
-	tw.tween_property(_level_fade, "color:a", 1.0, 0.15)
+	tw.tween_interval(walk_time + 0.02)
 	tw.tween_callback(func() -> void:
+		# Cross-fade: freeze the last frame of the old floor over the screen, switch floors
+		# underneath, then fade the snapshot out so the new floor shows through (no black between).
+		_level_fade.texture = ImageTexture.create_from_image(get_viewport().get_texture().get_image())
+		_level_fade.modulate.a = 1.0
+		_level_fade.visible = true
 		player.position = arrive
 		player.velocity = Vector2.ZERO
 		if face != Vector2.ZERO:
@@ -239,8 +248,11 @@ func _take_stairs(st: StairsNode) -> void:
 		_stairs_on = null
 		_set_level(dest)
 		_flash_message("%s the stairs to the %s" % ["Up" if up else "Down", MapData.LEVEL_NAMES[dest].to_lower()]))
-	tw.tween_property(_level_fade, "color:a", 0.0, 0.25)
-	tw.tween_callback(func() -> void: _changing_level = false)
+	tw.tween_property(_level_fade, "modulate:a", 0.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_callback(func() -> void:
+		_level_fade.visible = false
+		_level_fade.texture = null
+		_changing_level = false)
 
 
 ## Puts the map, the player and the minimap on `lvl`.
@@ -522,10 +534,12 @@ func _ready() -> void:
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	_level_fade = ColorRect.new()  # flashes black while the stairs switch level (under the HUD)
+	_level_fade = TextureRect.new()  # snapshot of the old floor, cross-faded away on the stairs (under the HUD)
 	_level_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_level_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_level_fade.color = Color(0, 0, 0, 0)
+	_level_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_level_fade.stretch_mode = TextureRect.STRETCH_SCALE
+	_level_fade.visible = false
 	layer.add_child(_level_fade)
 	door_prompt = Label.new()
 	door_prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)

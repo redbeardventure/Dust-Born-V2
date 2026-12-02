@@ -15,7 +15,11 @@ var velocity := Vector2.ZERO
 var damage := 10
 var max_range := 500.0
 var shooter: Node = null
+var shooter_level := -1  # level the shooter stood on when firing (-1 = unknown)
+var origin := Vector2.ZERO  # where the shot was fired from
 var mod_ids: Array = []  # weapon mods fitted when this was fired (see weapon_mods.gd)
+
+const WEED_RADIUS := 18.0  # doubled from 9
 
 var _travelled := 0.0
 
@@ -43,15 +47,19 @@ static func fire(parent: Node, weapon: String, from: Vector2, dir: Vector2, by: 
 	if is_instance_valid(by) and "mods" in by:
 		mod_ids = WeaponMods.active(by.get("mods"), weapon)
 	range_mul *= WeaponMods.range_mul(mod_ids)
-	var volley := 2 if mod_ids.has("double") else 1
+	# Dust Bowl (revolver): every 3rd-5th shot is a slow, rolling tumbleweed with double damage.
+	var weed := weapon == "pistol" and mod_ids.has("dust_bowl") and is_instance_valid(by) and WeaponMods.weed_due(by)
+	var volley := 2 if mod_ids.has("double") and not weed else 1
 	var spread: float = float(w["spread"]) * spread_mul
-	var speed: float = w["speed"]
+	var speed: float = WeaponMods.WEED_SPEED if weed else float(w["speed"])
+	if weed:
+		damage_mul *= WeaponMods.WEED_DAMAGE_MUL
 	for shot_no in volley:
 		# Double Bullet: the second shot leaves slightly to the side of the first.
 		var fan := 0.0 if volley == 1 else (-WeaponMods.DOUBLE_SPREAD if shot_no == 0 else WeaponMods.DOUBLE_SPREAD)
 		for i in int(w.get("pellets", 1)):
 			var p := Projectile.new()
-			p.kind = w["shot"]
+			p.kind = "tumbleweed" if weed else w["shot"]
 			p.mod_ids = mod_ids
 			# Pellets also vary a little in speed so the pattern spreads out along its path.
 			var v := speed * (randf_range(0.9, 1.1) if p.kind == "pellet" else 1.0)
@@ -59,6 +67,8 @@ static func fire(parent: Node, weapon: String, from: Vector2, dir: Vector2, by: 
 			p.damage = roundi(float(w["damage"]) * damage_mul)
 			p.max_range = float(w["range"]) * range_mul * (randf_range(0.85, 1.0) if p.kind == "pellet" else 1.0)
 			p.shooter = by
+			p.shooter_level = int(by.get("level")) if is_instance_valid(by) and "level" in by else -1
+			p.origin = from
 			p.position = from + dir.normalized() * 14.0
 			p.rotation = p.velocity.angle()
 			p.z_index = 15
@@ -97,6 +107,9 @@ func _physics_process(delta: float) -> void:
 			continue
 		if "off_level" in n and n.get("off_level"):
 			continue  # on a floor that can't be seen from here: shots pass over / under it
+		if shooter_level >= 0 and "level" in n and int(n.get("level")) != shooter_level \
+				and MapRenderer.floor_blocks_at(shooter_level, origin, n):
+			continue  # a floor polygon is between shooter and this character: the shot can't reach it
 		var c: Vector2 = n.global_position
 		var hit := Geometry2D.get_closest_point_to_segment(c, a, end)
 		if hit.distance_to(c) <= HIT_RADIUS:
@@ -129,7 +142,17 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 
 
+func _process(delta: float) -> void:
+	if kind == "tumbleweed":
+		rotation += (velocity.length() / WEED_RADIUS) * delta * signf(velocity.x if velocity.x != 0.0 else 1.0)  # rolls without slipping
+
+
 func _ready() -> void:
+	if kind == "tumbleweed":
+		var lit := CanvasItemMaterial.new()
+		lit.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+		material = lit
+		return
 	# Glowing look: additive blending and unshaded, so shots stay bright on dark (night) maps
 	# instead of being dimmed by the ambient darkness.
 	var mat := CanvasItemMaterial.new()
@@ -148,6 +171,9 @@ func _ready() -> void:
 
 ## Drawn in local space: +x is the direction of travel. Layers: soft halo, long fading tracer, bright core.
 func _draw() -> void:
+	if kind == "tumbleweed":
+		_draw_tumbleweed()
+		return
 	var pellet := kind == "pellet"
 	var tail := 14.0 if pellet else 26.0
 	var w := 2.5 if pellet else 3.5
@@ -163,3 +189,31 @@ func _draw() -> void:
 			PackedColorArray([WeaponMods.tint(Color(1.0, 0.85, 0.5, 0.0), mod_ids), WeaponMods.tint(Color(1.0, 0.95, 0.75, 0.95), mod_ids)]), w)
 	# Core
 	draw_circle(Vector2.ZERO, core, WeaponMods.tint(Color(1.0, 0.97, 0.85), mod_ids))
+
+
+## Dust Bowl's tumbleweed: a tangle of dry brown twigs (the node itself spins, see _process).
+func _draw_tumbleweed() -> void:
+	# Reference look: a tan ball, faint lighter/darker curved strands swirling inside it,
+	# and dark brown strands wrapped around the rim with a few poking out.
+	var r := WEED_RADIUS
+	var base := Color(0.7, 0.54, 0.3)
+	var faint := Color(0.6, 0.45, 0.24, 0.6)
+	var dark := Color(0.47, 0.32, 0.1)
+	draw_circle(Vector2.ZERO, r, base)
+	# Inner swirl: arcs of shrinking radius, each offset and rotated so they spiral inward.
+	for i in 9:
+		var f := float(i) / 9.0
+		var rr := r * (0.95 - f * 0.8)
+		var start := f * 5.3 + 0.4
+		draw_arc(Vector2(r * 0.06 * f, -r * 0.05 * f), rr, start, start + 2.4 + f, 14, faint if i % 2 == 0 else dark, maxf(1.0, r * 0.07))
+	# Rim strands: long dark arcs hugging the edge, slightly off-centre so they look tangled.
+	for i in 7:
+		var a0 := float(i) * 0.9 + 0.2
+		var off := Vector2.from_angle(a0) * r * 0.05
+		draw_arc(off, r * (0.97 + 0.03 * float(i % 3)), a0, a0 + 1.3, 12, dark, maxf(1.2, r * 0.09))
+	# Loose strands sticking out past the rim.
+	for i in 11:
+		var a := float(i) / 11.0 * TAU + 0.35 * float(i % 3)
+		var d := Vector2.from_angle(a)
+		var len_out := r * (0.18 + 0.12 * float(i % 4))
+		draw_line(d * (r * 0.9), d.rotated(0.25) * (r + len_out), dark, maxf(1.0, r * 0.06))

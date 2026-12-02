@@ -1,5 +1,9 @@
 class_name MapRenderer
 extends Node2D
+
+const SplinterWall := preload("res://scripts/splinter_wall_node.gd")
+const EdgeWall := preload("res://scripts/edge_wall_node.gd")
+const StoneBrickWall := preload("res://scripts/stone_brick_wall_node.gd")
 ## Builds the visual (and optionally physical) scene for a map Dictionary.
 ## Layers: terrain polygons -> walls -> props -> lights, plus a CanvasModulate for ambient light.
 
@@ -32,6 +36,7 @@ static var active_level := 1
 var current_level := 1
 ## Editor: draw every level at once (the other levels dimmed).
 var show_all_levels := false
+var _last_lifted_upper := ""  # play-test: last _lifted_upper_key() (buildings looked into from below)
 var _stairs := Node2D.new()
 var _lv: Array = []  # [{n: Node, kind: String, level: int, c: Vector2, body: bool, layer: int}]
 var _bg_node: Node2D     # the theme's background
@@ -151,6 +156,39 @@ void fragment() {
 	return _water_shader
 
 
+## The map being played (set while it is in the tree), so shots and targeting can ask about floors.
+static var _instance: MapRenderer
+
+
+## Play-test: true when a floor polygon lies between `a` and `b` (nodes with a `level`, on
+## different levels). See MapData.floor_between. False in the editor or when either has no level.
+static func floor_blocks(a: Node, b: Node) -> bool:
+	if _instance == null or not is_instance_valid(_instance) or not _instance.physics_enabled:
+		return false
+	if not (a is Node2D) or not (b is Node2D) or not ("level" in a) or not ("level" in b):
+		return false
+	return MapData.floor_between(_instance.data, int(a.get("level")), (a as Node2D).global_position,
+			int(b.get("level")), (b as Node2D).global_position)
+
+
+## Like floor_blocks, for a shooter that is no longer a node (a shot already in flight).
+static func floor_blocks_at(level_a: int, pa: Vector2, b: Node) -> bool:
+	if _instance == null or not is_instance_valid(_instance) or not _instance.physics_enabled:
+		return false
+	if not (b is Node2D) or not ("level" in b):
+		return false
+	return MapData.floor_between(_instance.data, level_a, pa, int(b.get("level")), (b as Node2D).global_position)
+
+
+func _enter_tree() -> void:
+	_instance = self
+
+
+func _exit_tree() -> void:
+	if _instance == self:
+		_instance = null
+
+
 func _init() -> void:
 	add_to_group("map_renderer")  # the player and NPCs ask it where water is
 	_terrain.name = "Terrain"
@@ -255,6 +293,39 @@ func level_shown(level: int, p: Vector2) -> bool:
 	return MapData.level_shown(data, current_level, level, p)
 
 
+## Play-test only: while the player is on the ground floor the whole second floor is drawn too
+## (indoors as well), except in a building whose ground floor the player is in or peeking into
+## right now. The editor keeps showing only the level being edited (or every level with "Show all
+## levels"). Characters, lights and pickups upstairs indoors stay out of reach from below (see
+## level_shown); only their floors, walls and props are drawn.
+func _upper_drawn_from_ground(level: int, p: Vector2) -> bool:
+	if not physics_enabled or show_all_levels:
+		return false
+	if current_level != MapData.LEVEL_GROUND or level != MapData.LEVEL_UPPER:
+		return false
+	return not _in_looked_in_upper_roof(p)
+
+
+## True when `p` lies under a second-floor roof whose ground floor the player is looking into.
+func _in_looked_in_upper_roof(p: Vector2) -> bool:
+	for item in _roof_items:
+		if int(item["level"]) == MapData.LEVEL_UPPER and bool(item.get("looking_in", false)) \
+				and Geometry2D.is_point_in_polygon(p, item["pts"]):
+			return true
+	return false
+
+
+## Which second-floor buildings the player is looking into, as a key: when it changes the second
+## floor is redrawn.
+func _lifted_upper_key() -> String:
+	var key := ""
+	for i in _roof_items.size():
+		var item: Dictionary = _roof_items[i]
+		if int(item["level"]) == MapData.LEVEL_UPPER and bool(item.get("looking_in", false)):
+			key += "%d," % i
+	return key
+
+
 ## Remembers `n` (a node built from data on `level` around `c`) so _apply_levels can show / hide it.
 func _reg(n: Node, kind: String, level: int, c: Vector2, indoor: bool = false) -> void:
 	_lv.append({"n": n, "kind": kind, "level": level, "c": c, "body": false, "layer": 0, "indoor": indoor})
@@ -289,9 +360,11 @@ func _apply_levels() -> void:
 		if e["body"]:
 			(n as CollisionObject2D).collision_layer = int(e["layer"]) if lvl == current_level else 0
 			continue
-		var shown := level_shown(lvl, e["c"])
+		var shown := level_shown(lvl, e["c"])  # seen and reachable (targeting, pickups) from here
 		if e["indoor"] and lvl != current_level and not show_all_levels:
 			shown = false  # a building's walls on another level never show through
+		# Drawn: what is shown, plus (play-test, on the ground floor) the whole second floor.
+		var drawn := shown or _upper_drawn_from_ground(lvl, e["c"])
 		var kind: String = e["kind"]
 		if kind == "light":
 			(n as Node2D).visible = shown and lighting_enabled
@@ -301,7 +374,7 @@ func _apply_levels() -> void:
 			# shadows across the floor above.
 			(n as LightOccluder2D).visible = lvl == current_level or (show_all_levels and not physics_enabled)
 			continue
-		(n as CanvasItem).visible = shown
+		(n as CanvasItem).visible = drawn
 		if kind == "prop":
 			for c in (n as Node).get_children():
 				if c is LightOccluder2D:
@@ -851,6 +924,9 @@ func _build_walls() -> void:
 			_wall_layer(rn)
 			_reg(rn, "wall", _wall_level, _wall_centre)
 			continue
+		if style == "edge":
+			_add_edge_piece(pts, closed, bool(w.get("flip", false)))
+			continue
 		# Doors and windows cut a gap in the wall they sit on (same level only).
 		var cuts: Array = []
 		for o in openings:
@@ -880,7 +956,7 @@ func _wall_layer(node: CanvasItem) -> void:
 ## or against a roof of its level. Fences and rails are outdoor features and don't count.
 func _is_building_wall(w: Dictionary) -> bool:
 	var style := str(w.get("style", "wall"))
-	if MapData.is_fence(style) or style == "rail":
+	if MapData.is_fence(style) or style == "rail" or style == "edge":
 		return false
 	if bool(w.get("closed", false)):
 		return true
@@ -965,10 +1041,26 @@ func _add_wall_piece(pts: PackedVector2Array, closed: bool, width: float, style:
 		edge = Color(0.1, 0.06, 0.03)
 		col_body = Color(0.42, 0.27, 0.15)
 		hi = Color(0.58, 0.4, 0.23)
-	for line in [_wall_line(pts, closed, width + 8.0, MapData.shadow_color(0.28), Vector2(5, 7), flat_ends),
-			_wall_line(pts, closed, width + 5.0, edge, Vector2.ZERO, flat_ends),
-			_wall_line(pts, closed, width, col_body, Vector2.ZERO, flat_ends),
-			_wall_line(pts, closed, width * 0.4, hi, Vector2.ZERO, flat_ends)]:
+	var visuals: Array = []
+	if style == "splintered":  # rough-cut uneven boards (draws its own shadow)
+		var sw := SplinterWall.new()
+		sw.points = pts
+		sw.closed = closed
+		sw.width = width
+		visuals.append(sw)
+	elif style == "stone_brick":  # even gray blocks in staggered rows (draws its own shadow)
+		var sb := StoneBrickWall.new()
+		sb.points = pts
+		sb.closed = closed
+		sb.width = width
+		sb.flat_ends = flat_ends
+		visuals.append(sb)
+	else:
+		visuals = [_wall_line(pts, closed, width + 8.0, MapData.shadow_color(0.28), Vector2(5, 7), flat_ends),
+				_wall_line(pts, closed, width + 5.0, edge, Vector2.ZERO, flat_ends),
+				_wall_line(pts, closed, width, col_body, Vector2.ZERO, flat_ends),
+				_wall_line(pts, closed, width * 0.4, hi, Vector2.ZERO, flat_ends)]
+	for line in visuals:
 		_wall_target.add_child(line)
 		_wall_layer(line)
 		_reg(line, "wall", _wall_level, _wall_centre, _wall_indoor)
@@ -991,6 +1083,50 @@ func _add_wall_piece(pts: PackedVector2Array, closed: bool, width: float, style:
 			seg.b = path[i + 1]
 			cs.shape = seg
 			body.add_child(cs)
+		_walls.add_child(body)
+		_reg_body(body, "wall", _wall_level)
+
+
+## A one-way edge. In play it is only collision: each segment is a one-way shape that stops
+## movement along its local +Y and lets the player through the other way (no drawing, no light
+## occluder). In the editor it is drawn as a purple arrowed line instead.
+func _add_edge_piece(pts: PackedVector2Array, closed: bool, flip: bool) -> void:
+	if not physics_enabled:
+		var en := EdgeWall.new()
+		en.points = pts
+		en.closed = closed
+		en.flip = flip
+		_wall_target.add_child(en)
+		_wall_layer(en)
+		_reg(en, "wall", _wall_level, _wall_centre)
+		return
+	var path := PackedVector2Array(pts)
+	if closed:
+		path.append(pts[0])
+	for i in path.size() - 1:
+		var a := path[i]
+		var seg := path[i + 1] - a
+		if seg.length() < 0.5:
+			continue
+		var body := StaticBody2D.new()
+		body.position = a
+		# The segment runs along local +X, so local +Y is the blocked side. Rotating by PI
+		# swaps the sides for a flipped edge (and flips +X too, so the segment points back).
+		body.rotation = seg.angle() + (PI if flip else 0.0)
+		body.collision_layer = Projectile.LOW_MASK  # blocks walking only: shots and sight pass, like fences
+		body.set_meta("see_through", true)
+		var cs := CollisionShape2D.new()
+		var shape := SegmentShape2D.new()
+		if flip:
+			shape.a = Vector2(-seg.length(), 0.0)
+			shape.b = Vector2.ZERO
+		else:
+			shape.a = Vector2.ZERO
+			shape.b = Vector2(seg.length(), 0.0)
+		cs.shape = shape
+		cs.one_way_collision = true
+		cs.one_way_collision_margin = 4.0
+		body.add_child(cs)
 		_walls.add_child(body)
 		_reg_body(body, "wall", _wall_level)
 
@@ -1064,6 +1200,14 @@ func rebuild_props() -> void:
 			node.loot = str(pr.get("loot", "pistol"))  # the gun shown (editor and game)
 			if physics_enabled:
 				node.make_pickup()
+		if pr["type"] == MapData.XP_PROP:
+			var xp_amt := maxi(int(pr.get("xp", MapData.XP_PROP_DEFAULT)), 1)
+			if physics_enabled:
+				# Play-test: a real XP box the player collects by walking up to it. The prop node
+				# stays (so prop indices still line up) but draws nothing.
+				XpDrop.spawn_resting(_props, pr["pos"], xp_amt)
+			else:
+				node.xp_amount = xp_amt  # editor: shows the box with its amount
 		if def.get("fade", false):
 			# Canopies and smoke draw above the player and fade when covering them.
 			var is_smoke: bool = MapData.SMOKE_PROPS.has(pr["type"])
@@ -1074,6 +1218,8 @@ func rebuild_props() -> void:
 				sm.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 				node.material = sm
 			_canopies.append(node)
+		if def.get("roof_top", false):
+			node.z_index = ROOF_Z + 1  # sits on top of the roof layer (chimney tops)
 		_props.add_child(node)
 		_prop_nodes.append(node)
 		_reg(node, "prop", node.level, pr["pos"])
@@ -1661,6 +1807,8 @@ static func _long_axis(pts: PackedVector2Array) -> Vector2:
 
 func rebuild_roofs() -> void:
 	_clear(_roofs)
+	for old in _roof_items:
+		old.erase("group")  # break the group's reference cycle so the old items are freed
 	_roof_items.clear()
 	_roofs.visible = roofs_visible
 	for r in data.get("roofs", []):
@@ -1725,7 +1873,107 @@ func rebuild_roofs() -> void:
 		holder.modulate.a = 1.0 if physics_enabled else EDITOR_ROOF_ALPHA
 		_roofs.add_child(holder)
 		_roof_items.append({"node": holder, "pts": pts, "mats": mats, "alpha": 1.0, "level": _lv_of(r), "hidden": false})
+	_group_overlapping_roofs()
 	_apply_levels()
+
+
+## Roofs on the same level whose outlines overlap are one building: they share a "group" list so
+## doors, windows, entering and fading treat them as a single roof.
+func _group_overlapping_roofs() -> void:
+	var n := _roof_items.size()
+	var parent := PackedInt32Array()
+	for i in n:
+		parent.append(i)
+	for i in n:
+		for j in range(i + 1, n):
+			if int(_roof_items[i]["level"]) != int(_roof_items[j]["level"]):
+				continue
+			var a := i
+			while parent[a] != a:
+				a = parent[a]
+			var b := j
+			while parent[b] != b:
+				b = parent[b]
+			if a == b:
+				continue
+			if not Geometry2D.intersect_polygons(_roof_items[i]["pts"], _roof_items[j]["pts"]).is_empty():
+				parent[b] = a
+	var groups := {}
+	for i in n:
+		var root := i
+		while parent[root] != root:
+			root = parent[root]
+		if not groups.has(root):
+			groups[root] = []
+		groups[root].append(_roof_items[i])
+	for g in groups.values():
+		if g.size() > 1:
+			for item in g:
+				item["group"] = g
+
+
+## Makes every roof in an overlapping group behave as one: shared doors, windows, indoor area and
+## opened / entered state. Runs each frame before the roofs update.
+func _sync_roof_groups() -> void:
+	for item in _roof_items:
+		if not item.has("group"):
+			continue
+		var g: Array = item["group"]
+		if not item.has("merged"):
+			for m in g:
+				if not m.has("doors"):
+					_link_roof_openings(m)
+				_in_building(m, Vector2.ZERO)  # builds the member's inner area
+			var doors: Array = []
+			var windows: Array = []
+			var inner: Array = []
+			var all_pts: Array = []
+			for m in g:
+				for d in m["doors"]:
+					if not doors.has(d):
+						doors.append(d)
+				for w in m["windows"]:
+					if not windows.has(w):
+						windows.append(w)
+				inner.append_array(m["inner"])
+				all_pts.append(m["pts"])
+			for m in g:
+				m["doors"] = doors
+				m["windows"] = windows
+				m["inner"] = inner
+				m["group_pts"] = all_pts
+				m["merged"] = true
+		if not item.has("merged_below"):
+			var ready := true
+			for m in g:
+				if not m.has("below_linked"):
+					ready = false
+					break
+			if ready:
+				var bd: Array = []
+				var bw: Array = []
+				for m in g:
+					for d in m.get("below_doors", []):
+						if not bd.has(d):
+							bd.append(d)
+					for w in m.get("below_windows", []):
+						if not bw.has(w):
+							bw.append(w)
+				for m in g:
+					m["below_doors"] = bd
+					m["below_windows"] = bw
+					m["merged_below"] = true
+		var opened := false
+		var entered := false
+		for m in g:
+			opened = opened or bool(m.get("opened", false))
+			entered = entered or bool(m.get("entered_below", false))
+		if opened or entered:
+			for m in g:
+				if opened:
+					m["opened"] = true
+				if entered:
+					m["entered_below"] = true
 
 
 func set_roofs_visible(on: bool) -> void:
@@ -1740,8 +1988,16 @@ func set_roofs_visible(on: bool) -> void:
 func update_roof_fade(pos: Vector2, delta: float) -> void:
 	if _roof_items.is_empty():
 		return
+	_sync_roof_groups()
 	for item in _roof_items:
 		_update_roof(item, pos, delta)
+	_sync_roof_groups()  # a door opened or a room entered this frame lifts the whole group together
+	# From the ground floor the second floor is drawn, except under a lifted second-floor roof.
+	if current_level == MapData.LEVEL_GROUND:
+		var key := _lifted_upper_key()
+		if key != _last_lifted_upper:
+			_last_lifted_upper = key
+			_apply_levels()
 	# Doors and windows of a building whose roof is off are plain to see: their flags go away.
 	var uncovered := {}
 	for item in _roof_items:
@@ -1773,20 +2029,21 @@ func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
 		# and stays off for good once that second floor has been visited.
 		if not item.has("below_linked"):
 			_link_openings_below(item)
-		if inside or _inside_roof_below(item, pos):
+		var in_below := inside or _inside_roof_below(item, pos)
+		if in_below:
 			item["entered_below"] = true  # went into the ground floor: stays off until they go upstairs
-		_fade_roof(item, not _peeking_below(item, pos) and not bool(item.get("entered_below", false)) \
+		var peeking := _peeking_below(item, pos)
+		# Looking at this building's ground floor right now: its second floor isn't drawn over it.
+		item["looking_in"] = in_below or peeking
+		_fade_roof(item, not peeking and not bool(item.get("entered_below", false)) \
 				and not bool(item.get("opened", false)), delta)
 		return
 	if not item.has("doors"):
 		_link_roof_openings(item)
-	if int(item["level"]) == MapData.LEVEL_UPPER:
-		# On the second floor a roof stays on, whatever windows or doors are near, until the player
-		# is inside that room; after that the room has been seen and the roof stays off.
-		if inside:
-			item["opened"] = true
-		_fade_roof(item, not bool(item["opened"]), delta)
-		return
+	if int(item["level"]) == MapData.LEVEL_UPPER and inside:
+		item["opened"] = true  # a second-floor room once entered has been seen: its roof stays off
+	# Otherwise both floors work the same: an opened door lifts the roof for good, a nearby window
+	# lifts it while the player looks in, and being inside uncovers it.
 	var covered := true
 	if inside and item["doors"].is_empty():
 		item["opened"] = true  # no door to open: entering uncovers it for good
@@ -1939,7 +2196,11 @@ func _link_roof_openings(item: Dictionary) -> void:
 			continue
 		# Which side of the wall is outside the roof? The badge sticks out there, above the roof.
 		var probe := op.position + Vector2(0, 30).rotated(op.rotation)
-		op.set_outside(-1.0 if Geometry2D.is_point_in_polygon(probe, pts) else 1.0)
+		var probe_inside := Geometry2D.is_point_in_polygon(probe, pts)
+		for other in item.get("group", []):  # overlapping roofs: inside any of them is inside
+			if Geometry2D.is_point_in_polygon(probe, other["pts"]):
+				probe_inside = true
+		op.set_outside(-1.0 if probe_inside else 1.0)
 		if op.kind == "door":
 			doors.append(op)
 		else:

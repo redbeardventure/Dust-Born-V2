@@ -49,7 +49,8 @@ func _pick_target() -> Node2D:
 		var best_d := HOVER_RADIUS
 		for n in get_tree().get_nodes_in_group("npcs"):
 			var npc := n as Node2D
-			if npc == null or not is_instance_valid(npc) or npc.is_queued_for_deletion() or npc.hp <= 0 or bool(npc.get("off_level")):
+			if npc == null or not is_instance_valid(npc) or npc.is_queued_for_deletion() or npc.hp <= 0 or bool(npc.get("off_level")) \
+					or MapRenderer.floor_blocks(player, npc):
 				continue
 			var d := mp.distance_to(npc.global_position)
 			if d < best_d:

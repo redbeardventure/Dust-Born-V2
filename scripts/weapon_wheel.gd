@@ -7,7 +7,7 @@ signal chosen(key: String)
 signal closed
 signal info_requested(key: String)
 
-const INFO_R := 11.0  # radius of the round "i" button in each segment
+const INFO_R := 33.0  # half the side of the square upgrades button in each segment (3x the old 11 px radius)
 var info_open := false  # a specs card is showing over the wheel: ignore keys and clicks
 
 const R_IN := 100.0
@@ -21,7 +21,7 @@ var _hover := -1
 
 func setup(p: Player, weapon_keys: Array) -> void:
 	player = p
-	keys = weapon_keys
+	keys = weapon_keys.filter(func(k: String) -> bool: return p.has_weapon(k) or k == Player.weapon)  # weapons not found yet are hidden
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -48,13 +48,14 @@ func _index_at(pos: Vector2) -> int:
 ## Centre of segment i's info button: towards the outer edge, to one side of the weapon icon.
 func _info_pos(i: int) -> Vector2:
 	var u := Vector2(cos(_seg_angle(i)), sin(_seg_angle(i)))
-	return size * 0.5 + u * (R_IN + R_OUT) * 0.5 + u * 42.0 + u.orthogonal() * 34.0
+	return size * 0.5 + u * (R_IN + R_OUT) * 0.5 + u * 22.0 + u.orthogonal() * 60.0
 
 
 ## Index of the segment whose info button is at `pos`, or -1.
 func _info_index_at(pos: Vector2) -> int:
 	for i in keys.size():
-		if Weapons.is_ranged(keys[i]) and pos.distance_to(_info_pos(i)) <= INFO_R + 3.0:
+		var d := (pos - _info_pos(i)).abs()
+		if Weapons.is_ranged(keys[i]) and maxf(d.x, d.y) <= INFO_R + 2.0:
 			return i
 	return -1
 
@@ -139,9 +140,13 @@ func _draw() -> void:
 		draw_polyline(closed_poly, Color(1.0, 0.9, 0.4, 0.95) if current else Color(1, 1, 1, 0.35), 2.5 if current else 1.0)
 		if Weapons.is_ranged(key):
 			var ip := _info_pos(i)
-			draw_circle(ip, INFO_R, Color(0.1, 0.12, 0.16, 0.9))
-			draw_arc(ip, INFO_R, 0.0, TAU, 20, Color(1, 1, 1, 0.85), 1.5)
-			draw_string(font, ip + Vector2(-INFO_R, 5.0), "i", HORIZONTAL_ALIGNMENT_CENTER, INFO_R * 2.0, 15, Color.WHITE)
+			# Upgrades button: blue square (same blue as the XP counter) with an up arrow.
+			var box := Rect2(ip - Vector2(INFO_R, INFO_R), Vector2(INFO_R, INFO_R) * 2.0)
+			draw_rect(box, Color(0.55, 0.85, 1.0, 0.95).darkened(0.45))
+			draw_rect(box, Color(0.55, 0.85, 1.0), false, 3.0)
+			var arrow := Color(0.55, 0.85, 1.0).lightened(0.55)
+			draw_polyline(PackedVector2Array([ip + Vector2(-INFO_R * 0.5, -INFO_R * 0.05), ip + Vector2(0, -INFO_R * 0.55), ip + Vector2(INFO_R * 0.5, -INFO_R * 0.05)]), arrow, 4.0)
+			draw_line(ip + Vector2(0, -INFO_R * 0.4), ip + Vector2(0, INFO_R * 0.55), arrow, 4.0)
 	# Centre: the highlighted weapon's name.
 	var shown: String = keys[_hover] if _hover >= 0 and _hover < keys.size() else Player.weapon
 	draw_string(font, c + Vector2(-90, -2), Weapons.label(shown), HORIZONTAL_ALIGNMENT_CENTER, 180, 26, Color.WHITE)

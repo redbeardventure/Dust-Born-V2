@@ -1,6 +1,6 @@
 class_name AnimalNode
 extends NpcNode
-## An animal (rat, wolf, ...) drawn procedurally, top-down. Placed with the editor's Animal tool.
+## An animal (rat, boar, ...) drawn procedurally, top-down. Placed with the editor's Animal tool.
 ## Play-test (`animate` on): it wanders near where it was placed (or inside its patrol area).
 ## A hostile animal attacks (and starts combat) once the player comes within `aggro_tiles`;
 ## a friendly one ignores the player until it is hurt, then goes for them from PROVOKED_RANGE.
@@ -17,7 +17,7 @@ const LEASH_FACTOR := 2.5     # real-time chase: gives up beyond aggro range * t
 ## farther would end the fight ("slipped away") and start it again straight after.
 const PROVOKED_RANGE := NpcNode.HEARING_RANGE
 
-var species := "wolf"
+var species := "boar"
 var dmg_min := 5
 var dmg_max := 10
 var aggro_tiles := 8.0
@@ -31,6 +31,9 @@ var stay := false             # editor "Stay put": never wanders from where it w
 var start_facing := 0.0       # editor "Facing": initial direction (radians)
 var has_start_facing := false
 
+var _solid: StaticBody2D  # collision body (play-test only)
+var _solid_polys: Array = []  # horse: the body's convex polygons (local space), for the overlap test
+var _solid_radius := 0.0      # other animals: the body's circle radius
 var _home := Vector2.ZERO
 var _chasing := false
 var _provoked := false
@@ -57,6 +60,73 @@ func _ready() -> void:
 	_phase = _rng.randf() * TAU
 	_idle_seed = _rng.randi()
 	_idle_t = _rng.randf() * 100.0
+	if animate:
+		# Solid body on its own layer: blocks the player (move_and_slide) and, through the ray masks,
+		# NPCs and other animals. It follows this node, and is switched off when dead / off-level.
+		_solid = StaticBody2D.new()
+		_solid.collision_layer = ANIMAL_MASK
+		_solid.collision_mask = 0
+		if species == "horse":
+			# Follows the drawn horse (facing +x, scaled by `s`): barrel and rump, plus neck and head.
+			var s := float(_def()["size"]) * size_scale
+			var parts: Array = [
+				[Vector2(-14, -2.4), Vector2(-11, -5.0), Vector2(-3, -5.6), Vector2(5, -5.2), Vector2(10, -3.4),
+						Vector2(12, -2.0), Vector2(12, 2.0), Vector2(10, 3.4), Vector2(5, 5.2), Vector2(-3, 5.6),
+						Vector2(-11, 5.0), Vector2(-14, 2.4)],
+				[Vector2(10, -3.2), Vector2(19, -2.4), Vector2(25, -2.4), Vector2(30, -1.5), Vector2(31.6, 0),
+						Vector2(30, 1.5), Vector2(25, 2.4), Vector2(19, 2.4), Vector2(10, 3.2)],
+			]
+			for part in parts:
+				var pts := PackedVector2Array()
+				for p in part:
+					pts.append((p as Vector2) * s)
+				var hull := ConvexPolygonShape2D.new()
+				hull.points = pts
+				_solid_polys.append(pts)
+				var hcs := CollisionShape2D.new()
+				hcs.shape = hull
+				_solid.add_child(hcs)
+		else:
+			var cs := CollisionShape2D.new()
+			var circle := CircleShape2D.new()
+			circle.radius = body_radius() * 0.8
+			_solid_radius = circle.radius
+			cs.shape = circle
+			_solid.add_child(cs)
+		_solid.rotation = _facing.angle()
+		add_child(_solid)
+
+
+## True when the player's body overlaps this animal's solid body (not just touching it).
+func _player_inside_solid() -> bool:
+	var player := get_tree().get_first_node_in_group("player") as Node2D
+	if player == null or player.global_position.distance_to(global_position) > 45.0 * float(_def()["size"]) * size_scale + 20.0:
+		return false
+	# Geometric test (works while the body's layer is off): player circle, a little under its real
+	# 10 px so resting against the body doesn't count, against the body shapes in local space.
+	var p := _solid.to_local(player.global_position)
+	const R := 9.0
+	if _solid_polys.is_empty():
+		return p.length() < _solid_radius + R
+	for poly: PackedVector2Array in _solid_polys:
+		if Geometry2D.is_point_in_polygon(p, poly):
+			return true
+		for i in poly.size():
+			var a := poly[i]
+			var b := poly[(i + 1) % poly.size()]
+			if Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p) < R:
+				return true
+	return false
+
+
+func _sync_solid() -> void:
+	if _solid != null:
+		var on := hp > 0 and not off_level and level == MapRenderer.active_level
+		if on and _player_inside_solid():
+			on = false  # the animal turned or stepped onto the player: let them walk out instead of sticking
+		_solid.collision_layer = ANIMAL_MASK if on else 0
+		if species == "horse":
+			_solid.rotation = _facing.angle()  # the long body turns with the horse
 
 
 func _def() -> Dictionary:
@@ -74,6 +144,8 @@ func body_radius() -> float:
 
 ## Centre-to-centre distance at which a bite reaches the player.
 func _bite_reach() -> float:
+	if species == "horse":  # the player is held off by the head, so reach from the nose
+		return 14.0 + 31.0 * float(_def()["size"]) * size_scale
 	return 14.0 + body_radius()
 
 
@@ -109,6 +181,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
+	_sync_solid()
 	if off_level or level != MapRenderer.active_level:
 		return  # another floor: animals only act on the player's level
 	if combat_mode:
@@ -366,8 +439,10 @@ func _move(dir: Vector2, dist: float) -> bool:
 
 
 func _blocked(p: Vector2) -> bool:
-	var q := PhysicsRayQueryParameters2D.create(global_position, p, SIGHT_MASK | 2 | Projectile.LOW_MASK)
+	var q := PhysicsRayQueryParameters2D.create(global_position, p, SIGHT_MASK | 2 | Projectile.LOW_MASK | ANIMAL_MASK)
 	var exclude: Array[RID] = []
+	if _solid != null:
+		exclude.append(_solid.get_rid())
 	for n in get_tree().get_nodes_in_group("combatants"):
 		if n is CollisionObject2D:
 			exclude.append((n as CollisionObject2D).get_rid())  # walk up to the player, not into a wall of them
@@ -451,6 +526,8 @@ func _draw() -> void:
 			_draw_rat(s, body, dark, light, wag)
 		"horse":
 			_draw_horse(s, body)
+		"boar":
+			_draw_boar(s, body)
 		"deer":
 			# Narrow body; at the top of a leap it is drawn bigger (closer to the camera).
 			var grow := 1.0 + 0.22 * _lift
@@ -467,6 +544,97 @@ func _draw() -> void:
 		var y := -16.0 * s - 2.0
 		draw_rect(Rect2(Vector2(-w * 0.5, y), Vector2(w, 3)), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(Vector2(-w * 0.5, y), Vector2(w * float(hp) / float(max_hp), 3)), Color(0.9, 0.25, 0.2))
+
+
+## Boar: a shaggy brown top-down body (shoulder humps, a tall tufted mane down the spine, a ragged
+## fur outline), a narrow head with a blunt snout and two cream tusks, blue-grey hooves that step
+## front and back as it walks, and a thin tail with a tuft. The head sways a little while moving.
+## Facing +x, scaled by `s`.
+func _draw_boar(s: float, body: Color) -> void:
+	var shade := body.darkened(0.25)
+	var deep := body.darkened(0.5)
+	var hi := body.lightened(0.15)
+	var tusk := Color("efe3bd")
+	var tusk_dark := Color("c9b98a")
+	var hoof := Color("6f86b5")
+	var hoof_dark := Color("4d628c")
+	var snout_col := Color("3a2a22")
+	var swing := sin(_phase) * _walk
+	var ho := Vector2(0.0, swing * 1.3)  # head sways side to side as it walks
+
+	# Tail: thin cord ending in a tuft, swishing with the stride.
+	var tail_end := Vector2(-23, swing * 3.0 + sin(_phase * 1.6) * 1.0)
+	draw_line(Vector2(-15, 0) * s, tail_end * s, deep, maxf(1.3 * s, 1.0))
+	draw_circle(tail_end * s, 2.2 * s, deep)
+
+	# Hooves: blue-grey, front pair and rear pair stepping in opposite directions.
+	for sy in [-1.0, 1.0]:
+		var f: float = swing * 3.0 * sy
+		draw_colored_polygon(_pts(s, [Vector2(6 + f, 8.8 * sy), Vector2(9 + f, 9.6 * sy), Vector2(10.5 + f, 12 * sy), Vector2(7 + f, 12 * sy)]), hoof)
+		draw_colored_polygon(_pts(s, [Vector2(-9 - f, 8.0 * sy), Vector2(-6 - f, 8.6 * sy), Vector2(-5 - f, 11 * sy), Vector2(-9.5 - f, 11 * sy)]), hoof)
+		draw_line(Vector2(7 + f, 12 * sy) * s, Vector2(10.5 + f, 12 * sy) * s, hoof_dark, maxf(1.0 * s, 0.8))
+
+	# Body: heavy oval with a ragged fur edge (alternating long and short tufts).
+	var fur := PackedVector2Array()
+	var n := 28
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		var k := 1.0 + (0.08 if i % 2 == 0 else -0.04)
+		fur.append(Vector2(-2.0 + cos(a) * 14.5 * k, sin(a) * 10.5 * k) * s)
+	draw_colored_polygon(fur, body)
+	var fur_outline := fur.duplicate()
+	fur_outline.append(fur[0])
+	draw_polyline(fur_outline, deep, maxf(1.3 * s, 1.0), true)  # dark cartoon outline, like the reference art
+	draw_colored_polygon(_pts(s, [Vector2(-14, 4), Vector2(-9, 9), Vector2(0, 10.5), Vector2(9, 9), Vector2(13, 4),
+			Vector2(4, 4.5), Vector2(-8, 5.5)]), shade)  # shaded flank (+y)
+	draw_colored_polygon(_pts(s, [Vector2(-14, -4), Vector2(-9, -9), Vector2(0, -10.5), Vector2(9, -9), Vector2(13, -4),
+			Vector2(4, -4.5), Vector2(-8, -5.5)]), hi)  # lit flank (-y)
+
+	# Shoulder humps either side of the neck.
+	for sy in [-1.0, 1.0]:
+		draw_colored_polygon(_ellipse(Vector2(8.0, 7.0 * sy) * s, 5.2 * s, 4.2 * s, 12), body if sy < 0.0 else shade)
+		draw_arc(Vector2(8.0, 7.0 * sy) * s, 5.2 * s, 0.0, TAU, 14, deep, maxf(0.9 * s, 0.7))
+
+	# Mane: tall tufted ridge from the neck to the rump, jagged on both edges.
+	var mane_l: Array = []
+	var mane_r: Array = []
+	for i in 8:
+		var x := 11.0 - float(i) * 3.6
+		var w := 4.2 - absf(float(i) - 2.5) * 0.55
+		var jag := 1.0 if i % 2 == 0 else 0.55
+		mane_l.append(Vector2(x, -w * jag))
+		mane_r.append(Vector2(x - 1.5, w * jag))
+	mane_r.reverse()
+	draw_colored_polygon(_pts(s, mane_l + mane_r), deep)
+	draw_line(Vector2(10, 0) * s, Vector2(-14, 0) * s, shade, maxf(1.2 * s, 1.0))
+	for i in 5:
+		var x := 7.0 - float(i) * 4.6
+		draw_line(Vector2(x, -0.5) * s, Vector2(x - 2.6, -3.2) * s, body, maxf(1.0 * s, 0.8))
+		draw_line(Vector2(x, 0.5) * s, Vector2(x - 2.6, 3.2) * s, body, maxf(1.0 * s, 0.8))
+
+	# Head: a narrow block with a flat, dark snout; sways with the stride.
+	var head_shape: Array = []
+	for p in [Vector2(11, -5), Vector2(19, -3.9), Vector2(24, -3.5), Vector2(24, 3.5), Vector2(19, 3.9), Vector2(11, 5)]:
+		head_shape.append(p + ho)
+	draw_colored_polygon(_pts(s, head_shape), body)
+	var head_outline := _pts(s, head_shape)
+	head_outline.append(head_outline[0])
+	draw_polyline(head_outline, deep, maxf(1.2 * s, 1.0), true)
+	draw_colored_polygon(_pts(s, [Vector2(11, -5) + ho, Vector2(19, -3.9) + ho, Vector2(24, -3.5) + ho, Vector2(24, 0) + ho, Vector2(12, 0) + ho]), hi)
+	draw_colored_polygon(_pts(s, [Vector2(21.5, -3.5) + ho, Vector2(25, -3.5) + ho, Vector2(25, 3.5) + ho, Vector2(21.5, 3.5) + ho]), snout_col)
+	draw_circle((Vector2(24.2, -1.1) + ho) * s, 0.55 * s, Color.BLACK)
+	draw_circle((Vector2(24.2, 1.1) + ho) * s, 0.55 * s, Color.BLACK)
+
+	# Tusks: cream, curving out from the sides of the snout.
+	for sy in [-1.0, 1.0]:
+		draw_colored_polygon(_pts(s, [Vector2(20.0, 3.4 * sy) + ho, Vector2(22.0, 7.4 * sy) + ho, Vector2(26.5, 7.2 * sy) + ho,
+				Vector2(23.4, 5.0 * sy) + ho, Vector2(22.6, 3.2 * sy) + ho]), tusk)
+		draw_line((Vector2(21.0, 3.8 * sy) + ho) * s, (Vector2(25.0, 6.0 * sy) + ho) * s, tusk_dark, maxf(0.8 * s, 0.6))
+
+	# Eyes (red when hostile).
+	var eye := Color(1.0, 0.25, 0.2) if disposition == "hostile" else Color("f2e9c9")
+	draw_circle((Vector2(16.5, -2.6) + ho) * s, 0.9 * s, eye)
+	draw_circle((Vector2(16.5, 2.6) + ho) * s, 0.9 * s, eye)
 
 
 ## Low-poly deer (flat-shaded facets, like the rat): a long angular body with a lit back and a

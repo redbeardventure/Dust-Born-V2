@@ -255,6 +255,8 @@ func _open_picker(slot: int) -> void:
 	col.add_child(_rule())
 
 	for id in WeaponMods.MODS:
+		if not WeaponMods.allowed(str(id), _key):
+			continue  # weapon-specific mod (e.g. Dust Bowl is revolver only)
 		var md: Dictionary = WeaponMods.MODS[id]
 		var b := Button.new()
 		b.custom_minimum_size.y = 52

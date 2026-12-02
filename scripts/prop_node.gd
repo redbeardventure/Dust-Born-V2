@@ -30,6 +30,7 @@ const WEAPON_BOX := 34.0  # px the gun picture is drawn in
 const RING_RADIUS := 22.0  # selection ring around the gun
 var _pickup_live := false  # play-test: pulses in size and can be picked up
 var level := 1  # MapData level this prop is on
+var xp_amount := 0  # "xp" prop in the editor: the amount shown on the box (0 = draw nothing, as in play-test)
 var off_level := false  # hidden from the player's level (set by MapRenderer): can't be targeted or picked up
 var _t := 0.0
 var _smoke_t := 0.0  # drives the drifting smoke animation
@@ -315,6 +316,8 @@ func _draw() -> void:
 			_draw_smoke(rng)
 		"wisp_smoke":
 			_draw_wisp_smoke(rng)
+		"chimney_smoke":
+			_draw_chimney_smoke(rng)
 		"cactus":
 			_draw_cactus(rng)
 		"palm":
@@ -331,6 +334,43 @@ func _draw() -> void:
 			_draw_snowdrift(rng)
 		"campfire":
 			_draw_campfire(rng)
+		"boulder_tan":  # one big faceted boulder
+			_draw_tan_rock(Vector2.ZERO, 36.0, 7, 1.0, rng)
+		"boulder_tan_slab":  # long flat slab
+			_draw_tan_rock(Vector2.ZERO, 26.0, 6, 1.6, rng)
+		"boulder_tan_cluster":  # a medium rock with two small ones
+			_draw_tan_rock(Vector2(16, 14), 11.0, 5, 1.1, rng)
+			_draw_tan_rock(Vector2(-22, 12), 9.0, 5, 1.0, rng)
+			_draw_tan_rock(Vector2(0, -4), 22.0, 6, 1.15, rng)
+		"boulder_tan_water":  # big boulder standing in water
+			_draw_water_ring(Vector2.ZERO, 32.0, 1.0, rng)
+			_draw_tan_rock(Vector2.ZERO, 32.0, 7, 1.0, rng)
+		"boulder_tan_water_slab":  # long slab in water
+			_draw_water_ring(Vector2.ZERO, 24.0, 1.6, rng)
+			_draw_tan_rock(Vector2.ZERO, 24.0, 6, 1.6, rng)
+		"boulder_tan_water_cluster":  # a medium rock and two small ones in water (foam rings drawn first so they merge)
+			_draw_water_ring(Vector2(0, -4), 20.0, 1.15, rng)
+			_draw_water_ring(Vector2(18, 16), 10.0, 1.1, rng)
+			_draw_water_ring(Vector2(-22, 14), 8.0, 1.0, rng)
+			_draw_tan_rock(Vector2(18, 16), 10.0, 5, 1.1, rng)
+			_draw_tan_rock(Vector2(-22, 14), 8.0, 5, 1.0, rng)
+			_draw_tan_rock(Vector2(0, -4), 20.0, 6, 1.15, rng)
+		"xp":
+			_draw_xp_marker()
+		"grave_headstone":  # marker only, centred on the prop
+			_draw_grave_marker("headstone", rng, 0.0)
+		"grave_cross_stone":
+			_draw_grave_marker("cross_stone", rng, 0.0)
+		"grave_cross_wood":
+			_draw_grave_marker("cross_wood", rng, 0.0)
+		"grave_fresh":
+			_draw_grave_mound(rng)
+		"grave_hole":
+			_draw_grave_hole(rng)
+		"chimney_stone":
+			_draw_chimney_stone(rng)
+		"chimney_metal":
+			_draw_chimney_metal()
 		"stump":
 			_draw_stump()
 		"fireplace":
@@ -345,6 +385,8 @@ func _draw() -> void:
 			_draw_cart()
 		"haybale":
 			_draw_haybale(rng)
+		"hay_pile":
+			_draw_hay_pile(rng)
 		"dead_tree":
 			_draw_dead_tree(rng)
 		"reeds":
@@ -411,6 +453,210 @@ func _draw_rock(rng: RandomNumberGenerator) -> void:
 		var p1 := Vector2(cos(a), sin(a)) * rng.randf_range(2.0, 10.0)
 		var p2 := p1 + Vector2(rng.randf_range(-14, 14), rng.randf_range(-14, 14))
 		draw_line(p1, p2, Color(0.15, 0.17, 0.15, 0.7), 1.5)
+
+
+## One faceted tan sandstone boulder at `c` (radius `r`, `sides` corners, `stretch` widens it along
+## local x). Dark base for the shaded sides, a flat lit top facet toward the upper-left, a bright
+## edge highlight and a few cracks.
+func _draw_tan_rock(c: Vector2, r: float, sides: int, stretch: float, rng: RandomNumberGenerator) -> void:
+	var base := PackedVector2Array()
+	var a0 := rng.randf() * TAU
+	for i in sides:
+		var a := a0 + TAU * float(i) / float(sides) + rng.randf_range(-0.25, 0.25)
+		var rr := r * rng.randf_range(0.82, 1.08)
+		base.append(c + Vector2(cos(a) * rr * stretch, sin(a) * rr))
+	var sh := PackedVector2Array()
+	for p in base:
+		sh.append(p + _u(Vector2(r * 0.22, r * 0.3)))
+	draw_colored_polygon(sh, MapData.shadow_color(0.35))
+	draw_colored_polygon(base, Color("5e3a22"))
+	# Mid facet and lit top facet, pulled toward the upper-left.
+	var lit_c := c + _u(Vector2(-r * 0.2, -r * 0.25))
+	var mid := PackedVector2Array()
+	var top := PackedVector2Array()
+	for p in base:
+		mid.append(p.lerp(lit_c, 0.18))
+		top.append(p.lerp(lit_c, rng.randf_range(0.38, 0.5)))
+	draw_colored_polygon(mid, Color("93603b"))
+	draw_colored_polygon(top, Color("c28a58"))
+	# Facet ridges from the top facet's corners out to the rim.
+	for i in sides:
+		if rng.randf() < 0.6:
+			draw_line(top[i], mid[i], Color(0.3, 0.17, 0.09, 0.7), 1.2)
+	# Highlight along the upper-left edges of the top facet.
+	for i in sides:
+		var p1 := top[i]
+		var p2 := top[(i + 1) % sides]
+		var nrm := (p2 - p1).orthogonal().normalized()
+		if nrm.dot(_u(Vector2(1, 1)).normalized()) > 0.3:  # edge faces the light
+			draw_line(p1, p2, Color("e2b27e"), 1.6)
+	# Cracks across the top.
+	for i in rng.randi_range(1, 2):
+		var s := lit_c + Vector2(rng.randf_range(-r, r), rng.randf_range(-r, r)) * 0.25
+		var e := s + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * r * rng.randf_range(0.3, 0.6)
+		var m := s.lerp(e, 0.5) + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3))
+		draw_polyline(PackedVector2Array([s, m, e]), Color(0.28, 0.15, 0.07, 0.8), 1.3)
+	_outline(base, Color(0.12, 0.06, 0.03, 0.9), 2.0)
+
+
+## Water lapping round a rock at `c` (rock radius `r`, `stretch` along local x): faint ripple rings
+## further out, a ragged white foam band hugging the rock, a pale wet rim and a few foam flecks.
+## Drawn before the rock itself.
+func _draw_water_ring(c: Vector2, r: float, stretch: float, rng: RandomNumberGenerator) -> void:
+	var ripple_col := Color(0.78, 0.96, 0.92, 0.35)
+	for k in 2:
+		var rp := _ring_pts(c, r * (1.6 + 0.35 * k), stretch, 0.08, 18, rng)
+		rp.append(rp[0])
+		draw_polyline(rp, Color(ripple_col, ripple_col.a * (1.0 - 0.45 * k)), 1.5 - 0.4 * k)
+	draw_colored_polygon(_ring_pts(c, r * 1.32, stretch, 0.1, 16, rng), Color(0.93, 0.98, 0.96, 0.9))
+	draw_colored_polygon(_ring_pts(c, r * 1.14, stretch, 0.06, 14, rng), Color(0.5, 0.78, 0.72, 0.95))
+	for i in rng.randi_range(4, 7):
+		var a := rng.randf() * TAU
+		var d := r * rng.randf_range(1.35, 1.6)
+		draw_circle(c + Vector2(cos(a) * d * stretch, sin(a) * d), rng.randf_range(0.8, 1.8), Color(0.93, 0.98, 0.96, 0.8))
+
+
+## Irregular closed loop of `n` points round `c`: radius `r` (times `stretch` along x), each point
+## pushed in or out by up to `jitter` of the radius.
+func _ring_pts(c: Vector2, r: float, stretch: float, jitter: float, n: int, rng: RandomNumberGenerator) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		var rr := r * (1.0 + rng.randf_range(-jitter, jitter))
+		pts.append(c + Vector2(cos(a) * rr * stretch, sin(a) * rr))
+	return pts
+
+
+## Editor view of the XP prop: the blue XP box (as XpDrop draws it) with its amount above it.
+## In play-test xp_amount is 0 and an XpDrop is placed instead, so nothing is drawn here.
+func _draw_xp_marker() -> void:
+	if xp_amount <= 0:
+		return
+	var s := 6.0
+	for i in 3:
+		var g := s + 3.0 + float(i) * 2.5
+		draw_rect(Rect2(-Vector2(g, g), Vector2(g, g) * 2.0), Color(XpDrop.GLOW, 0.12 - 0.03 * i))
+	draw_rect(Rect2(-Vector2(s, s), Vector2(s, s) * 2.0), XpDrop.BOX)
+	draw_rect(Rect2(-Vector2(s, s), Vector2(s * 2.0, s * 0.7)), XpDrop.BOX_LIGHT)
+	draw_rect(Rect2(-Vector2(1.2, s), Vector2(2.4, s * 2.0)), XpDrop.BOX_LIGHT)
+	draw_rect(Rect2(-Vector2(s, s), Vector2(s, s) * 2.0), XpDrop.BOX_DARK, false, 1.2)
+	# Amount label, kept upright and unscaled whatever the prop's rotation / scale.
+	draw_set_transform(Vector2.ZERO, -rotation, Vector2.ONE / maxf(scale.x, 0.01))
+	var font := ThemeDB.fallback_font
+	var text := "%d XP" % xp_amount
+	var fs := 12
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string_outline(font, Vector2(-w * 0.5, -12), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, 0.85))
+	draw_string(font, Vector2(-w * 0.5, -12), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, XpDrop.BOX_LIGHT)
+	draw_set_transform(Vector2.ZERO)
+
+
+# ---------------------------------------------------------------- graves
+# Graves run along local Y with the head (marker) toward -Y. Rotate the prop to turn them.
+
+## A raw, freshly dug heap of dark earth and clods over a grave.
+func _draw_grave_mound(rng: RandomNumberGenerator) -> void:
+	var c := Vector2(0, 6)
+	var base := _ring_pts(c, 26.0, 0.52, 0.06, 18, rng)
+	var sh := PackedVector2Array()
+	for p in base:
+		sh.append(p + _u(Vector2(3, 4)))
+	draw_colored_polygon(sh, MapData.shadow_color(0.3))
+	draw_colored_polygon(base, Color("3e2818"))
+	draw_colored_polygon(_ring_pts(c + _u(Vector2(-1.5, -2)), 22.0, 0.5, 0.08, 16, rng), Color("5c3d24"))
+	draw_colored_polygon(_ring_pts(c + _u(Vector2(-3, -4)), 15.0, 0.45, 0.12, 12, rng), Color("7a5534"))
+	# Clods and loose stones.
+	for i in 16:
+		var p := c + Vector2(rng.randf_range(-10, 10), rng.randf_range(-22, 22))
+		var rr := rng.randf_range(1.2, 2.8)
+		draw_circle(p + _u(Vector2(0.8, 1.0)), rr, Color(0.12, 0.07, 0.04, 0.8))
+		draw_circle(p, rr, Color("6e4b2e").lightened(rng.randf_range(0.0, 0.25)))
+	_outline(base, Color(0.1, 0.06, 0.03, 0.85), 1.5)
+
+
+## Grave marker seen straight from above: "headstone" (an upright slab on a plinth), "cross_stone"
+## or "cross_wood". From overhead these are mostly thin rectangles; their height shows in the long
+## drop shadow. Centred on (0, `y`), the slab's face points toward +Y (the grave).
+func _draw_grave_marker(style: String, rng: RandomNumberGenerator, y: float) -> void:
+	var tilt := rng.randf_range(-0.12, 0.12) if style == "cross_wood" else rng.randf_range(-0.04, 0.04)
+	draw_set_transform(Vector2(0, y), tilt, Vector2.ONE)
+	var shadow_off := _u(Vector2(7, 10)).rotated(-tilt)
+	var edge := Color(0.12, 0.12, 0.12, 0.95)
+	var face := Color("8f8d86")
+	var hi := Color("bdbbb2")
+	var rects: Array = []  # Rect2s that make up the marker's top, lowest first
+	if style == "headstone":
+		rects = [Rect2(-14, -5, 28, 10), Rect2(-12, -3, 24, 6)]  # plinth, slab
+	elif style == "cross_stone":
+		rects = [Rect2(-10, -2.5, 20, 5), Rect2(-3, -3, 6, 6)]  # arms, top of the upright
+	else:
+		face = Color("7a5534")
+		hi = Color("a07850")
+		edge = Color(0.12, 0.07, 0.03, 0.95)
+		rects = [Rect2(-9, -2, 18, 4), Rect2(-2.2, -2.2, 4.4, 4.4)]
+	# Long shadow: the outline swept from the foot out to the tip, so it reads as something tall.
+	for k in 5:
+		var o := shadow_off * (float(k) / 4.0)
+		for r: Rect2 in rects:
+			draw_rect(Rect2(r.position + o, r.size), MapData.shadow_color(0.09))
+	for r: Rect2 in rects:
+		draw_rect(r.grow(1.0), edge)
+	if style == "headstone":
+		var plinth: Rect2 = rects[0]
+		var slab: Rect2 = rects[1]
+		draw_rect(plinth, Color("6c6a64"))
+		draw_rect(slab.grow(1.0), edge)
+		draw_rect(slab, face)
+		# Rounded top: lit toward the back (-Y), shaded toward the front.
+		draw_rect(Rect2(slab.position, Vector2(slab.size.x, 2.0)), hi)
+		draw_rect(Rect2(slab.position + Vector2(0, slab.size.y - 1.5), Vector2(slab.size.x, 1.5)), face.darkened(0.25))
+		for i in 4:  # moss / weathering
+			draw_circle(Vector2(rng.randf_range(-10, 10), rng.randf_range(-2, 2)), rng.randf_range(0.5, 1.0), Color(0.4, 0.45, 0.3, 0.6))
+	else:
+		var arms: Rect2 = rects[0]
+		var post: Rect2 = rects[1]
+		draw_rect(arms, face)
+		draw_rect(Rect2(arms.position, Vector2(arms.size.x, 1.2)), hi)
+		draw_rect(post.grow(0.6), edge)
+		draw_rect(post, face.lightened(0.12))  # the upright's top is the highest point
+		draw_rect(Rect2(post.position, Vector2(post.size.x, 1.2)), hi)
+		if style == "cross_wood":
+			draw_line(Vector2(arms.position.x + 1.5, 0.6), Vector2(post.position.x - 1.0, 0.6), Color(0.3, 0.18, 0.08, 0.6), 0.8)  # grain
+			draw_circle(Vector2.ZERO, 0.9, Color(0.15, 0.15, 0.17))  # nail
+	draw_set_transform(Vector2.ZERO)
+
+
+## An open, empty grave: a dark pit with straight-cut walls and the dug-out earth heaped beside it.
+func _draw_grave_hole(rng: RandomNumberGenerator) -> void:
+	var pit := Rect2(-12, -24, 24, 50)
+	# Spoil heap along the +X side.
+	var heap_c := Vector2(24, 2)
+	var heap := _ring_pts(heap_c, 24.0, 0.48, 0.12, 16, rng)
+	var hs := PackedVector2Array()
+	for p in heap:
+		hs.append(p + _u(Vector2(3, 4)))
+	draw_colored_polygon(hs, MapData.shadow_color(0.3))
+	draw_colored_polygon(heap, Color("3e2818"))
+	draw_colored_polygon(_ring_pts(heap_c + _u(Vector2(-2, -2)), 19.0, 0.44, 0.12, 14, rng), Color("5c3d24"))
+	draw_colored_polygon(_ring_pts(heap_c + _u(Vector2(-3, -4)), 12.0, 0.42, 0.15, 10, rng), Color("7a5534"))
+	for i in 10:
+		var p := heap_c + Vector2(rng.randf_range(-8, 8), rng.randf_range(-18, 18))
+		draw_circle(p, rng.randf_range(1.0, 2.4), Color("6e4b2e").lightened(rng.randf_range(0.0, 0.25)))
+	_outline(heap, Color(0.1, 0.06, 0.03, 0.85), 1.5)
+	# Trampled, scuffed earth round the pit.
+	draw_rect(pit.grow(4.0), Color("4a3320"))
+	for i in 10:
+		draw_circle(Vector2(rng.randf_range(pit.position.x - 4, pit.end.x + 4), rng.randf_range(pit.position.y - 4, pit.end.y + 4)),
+				rng.randf_range(0.8, 1.8), Color("6a4a2c"))
+	# The pit: near walls lit, far walls in shadow, a black floor.
+	draw_rect(pit, Color("140d07"))
+	draw_colored_polygon(PackedVector2Array([pit.position, Vector2(pit.end.x, pit.position.y),
+			Vector2(pit.end.x - 5, pit.position.y + 6), pit.position + Vector2(5, 6)]), Color("3a2716"))  # head wall
+	draw_colored_polygon(PackedVector2Array([pit.position, pit.position + Vector2(5, 6),
+			Vector2(pit.position.x + 5, pit.end.y - 6), Vector2(pit.position.x, pit.end.y)]), Color("2c1d10"))  # left wall
+	draw_rect(Rect2(pit.position + Vector2(5, 6), pit.size - Vector2(10, 12)), Color("0b0704"))
+	draw_rect(pit, Color(0.08, 0.05, 0.02, 0.95), false, 1.5)
+	draw_rect(pit.grow(4.0), Color(0.1, 0.06, 0.03, 0.6), false, 1.0)
 
 
 func _draw_barrel() -> void:
@@ -1346,6 +1592,31 @@ func _draw_wisp_smoke(rng: RandomNumberGenerator) -> void:
 			draw_polygon(outline, outline_cols)
 
 
+## A thin trail of warm grey smoke rising from a chimney (the prop's origin is the chimney top).
+## Small puffs leave the origin, climb while swelling, sway sideways, lean with the wind and fade
+## out. Several puffs at different ages make a continuous, curling column.
+func _draw_chimney_smoke(rng: RandomNumberGenerator) -> void:
+	var puffs := 12
+	var height := 190.0
+	for i in puffs:
+		# Random look per puff (always drawn, so the seeded layout is stable).
+		var sway_amp := rng.randf_range(6.0, 16.0)
+		var sway_freq := rng.randf_range(1.6, 3.0)
+		var phase := rng.randf() * TAU
+		var size := rng.randf_range(0.8, 1.2)
+		var tone := rng.randf_range(0.80, 0.92)
+		var life := fposmod(_smoke_t * 0.1 + float(i) / float(puffs), 1.0)  # 0 = just left the chimney
+		var rise := pow(life, 0.9)
+		var c := Vector2(
+				sway_amp * rise * sin(life * TAU * sway_freq + phase) + 34.0 * rise * rise,
+				-height * rise)
+		var r := lerpf(5.0, 26.0, pow(life, 0.7)) * size
+		var fade := smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.55, 1.0, life))
+		var warm := Color(tone, tone * 0.95, tone * 0.84)
+		draw_colored_polygon(_blob(r, 10, 0.2, rng, c), Color(warm, 0.16 * fade))
+		draw_colored_polygon(_blob(r * 0.62, 9, 0.2, rng, c + Vector2(-r * 0.08, -r * 0.1)), Color(warm.lightened(0.1), 0.24 * fade))
+
+
 # ---------------------------------------------------------------- desert theme
 
 func _draw_cactus(rng: RandomNumberGenerator) -> void:
@@ -1515,7 +1786,7 @@ func _process(delta: float) -> void:
 		_tick_pickup(delta)
 	if kind == "campfire" or kind == "fireplace" or kind == "fireplace_wall" or ANIMATED_FIRES.has(kind):
 		queue_redraw()
-	if kind == "smoke" or kind == "wisp_smoke":
+	if kind == "smoke" or kind == "wisp_smoke" or kind == "chimney_smoke":
 		_smoke_t += delta
 		queue_redraw()
 	if _hit_flash > 0.0:  # barrel hit flash fading out
@@ -1573,6 +1844,43 @@ func _draw_fireplace(rng: RandomNumberGenerator) -> void:
 		var ph := fposmod(t * 0.7 + float(i) * 0.25, 1.0)
 		var ang := float(i) * 2.1 + t * 0.5
 		draw_circle(Vector2(cos(ang), sin(ang)) * (5.0 + ph * 18.0), 1.3 * (1.0 - ph), Color(1.0, 0.7, 0.2, 1.0 - ph))
+
+
+## Square stone chimney top seen from above: a ring of rough blocks round a black flue.
+func _draw_chimney_stone(rng: RandomNumberGenerator) -> void:
+	var h := 22.0  # half width
+	draw_rect(Rect2(Vector2(-h, -h) + _u(Vector2(3, 4)), Vector2(h, h) * 2.0), MapData.shadow_color(0.3))
+	draw_rect(Rect2(-h, -h, h * 2.0, h * 2.0), Color("6e6b64"))
+	# Blocks: 4 per side along the outer ring (ring is 8px thick).
+	var step := h * 2.0 / 4.0
+	for i in 4:
+		for side in 4:
+			var a := Vector2(-h + i * step, -h)
+			var sz := Vector2(step, 8.0)
+			var r := Rect2(a, sz)
+			match side:
+				1: r = Rect2(Vector2(h - 8.0, -h + i * step), Vector2(8.0, step))
+				2: r = Rect2(Vector2(-h + i * step, h - 8.0), sz)
+				3: r = Rect2(Vector2(-h, -h + i * step), Vector2(8.0, step))
+			var t := rng.randf_range(-0.1, 0.1)
+			draw_rect(r.grow(-0.5), Color("8f8b82").lightened(t) if t > 0.0 else Color("8f8b82").darkened(-t))
+			draw_rect(r, Color(0.15, 0.13, 0.12, 0.8), false, 1.0)
+	# Black flue.
+	var f := h - 8.0
+	draw_rect(Rect2(-f, -f, f * 2.0, f * 2.0), Color.BLACK)
+	draw_rect(Rect2(-f, -f, f * 2.0, f * 2.0), Color(0.1, 0.09, 0.08), false, 1.0)
+	draw_rect(Rect2(-h, -h, h * 2.0, h * 2.0), Color(0.12, 0.1, 0.09, 0.9), false, 1.5)
+
+
+## Round metal chimney pipe seen from above: a steel rim and cap ring round a black opening.
+func _draw_chimney_metal() -> void:
+	draw_circle(_u(Vector2(3, 4)), 14.0, MapData.shadow_color(0.3))
+	draw_circle(Vector2.ZERO, 14.0, Color("5d646c"))
+	draw_circle(Vector2.ZERO, 12.0, Color("8d949c"))
+	draw_arc(Vector2.ZERO, 10.5, PI * 0.9, PI * 1.6, 12, Color("c3c9cf"), 1.5)  # highlight, upper-left
+	draw_circle(Vector2.ZERO, 8.0, Color("4a5058"))
+	draw_circle(Vector2.ZERO, 7.0, Color.BLACK)
+	draw_arc(Vector2.ZERO, 14.0, 0.0, TAU, 24, Color(0.1, 0.11, 0.12, 0.95), 1.5)
 
 
 func _draw_stump() -> void:
@@ -1649,14 +1957,73 @@ func _draw_cart() -> void:
 
 func _draw_haybale(rng: RandomNumberGenerator) -> void:
 	draw_rect(Rect2(Vector2(-22, -15) + _u(Vector2(4, 5)), Vector2(44, 30)), MapData.shadow_color(0.3))
+	var tones := [Color("e6c860"), Color("c9a23e"), Color("a8862a"), Color("f0d986"), Color("8f6f22")]
 	draw_rect(Rect2(-22, -15, 44, 30), Color("d6b44a"))
-	for i in 14:
-		var x := rng.randf_range(-20, 20)
-		var y := rng.randf_range(-13, 13)
-		draw_line(Vector2(x, y), Vector2(x + rng.randf_range(-6, 6), y + rng.randf_range(-3, 3)), Color("a8862a"), 1.0)
+	# Packed straw runs along the bale: light and dark bands, then many short strands on top.
+	for r in 6:
+		var y0 := -15.0 + r * 5.0
+		draw_rect(Rect2(-22, y0, 44, 5), Color(0.55, 0.4, 0.1, 0.10 + 0.12 * float(r % 2)))
+	for i in 90:
+		var x := rng.randf_range(-21, 21)
+		var y := rng.randf_range(-14, 14)
+		var len := rng.randf_range(4.0, 11.0)
+		var tilt := rng.randf_range(-0.12, 0.12)
+		var col: Color = tones[rng.randi() % tones.size()]
+		col.a = rng.randf_range(0.55, 0.95)
+		draw_line(Vector2(x, y), Vector2(clampf(x + len, -22, 22), clampf(y + len * tilt, -15, 15)), col, rng.randf_range(0.7, 1.3))
+	# Binding twine, with a little shadow on each side so the strings sit in the straw.
 	for x in [-11.0, 11.0]:
+		draw_line(Vector2(x - 1.5, -15), Vector2(x - 1.5, 15), Color(0.35, 0.22, 0.05, 0.35), 1.0)
 		draw_line(Vector2(x, -15), Vector2(x, 15), Color("6a4a1c"), 2.0)
+		draw_line(Vector2(x + 1.0, -15), Vector2(x + 1.0, 15), Color("b08a4a"), 0.8)
+	# Soft shading on the long edges for a rounded look.
+	draw_rect(Rect2(-22, -15, 44, 4), Color(1.0, 0.95, 0.7, 0.16))
+	draw_rect(Rect2(-22, 11, 44, 4), Color(0.25, 0.15, 0.0, 0.2))
 	draw_rect(Rect2(-22, -15, 44, 30), Color("5a4010"), false, 2.0)
+	# Loose stalks poking out of the sides.
+	for i in 9:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var py := rng.randf_range(-13, 13)
+		var tip := Vector2(side * (22.0 + rng.randf_range(2.0, 5.0)), py + rng.randf_range(-3, 3))
+		draw_line(Vector2(side * 21.0, py), tip, tones[rng.randi() % tones.size()], 1.0)
+
+
+## A loose heap of straw: ragged blob with many criss-crossing strands and a few stray ones.
+func _draw_hay_pile(rng: RandomNumberGenerator) -> void:
+	var tones := [Color("e6c860"), Color("d6b44a"), Color("c9a23e"), Color("a8862a"), Color("f0d986"), Color("8f6f22")]
+	var n := 16
+	var outline := PackedVector2Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		var r := rng.randf_range(17.0, 26.0)
+		outline.append(Vector2(cos(a) * r * 1.1, sin(a) * r * 0.9))
+	var shadow := PackedVector2Array()
+	for p in outline:
+		shadow.append(p + _u(Vector2(4, 5)))
+	draw_colored_polygon(shadow, MapData.shadow_color(0.28))
+	draw_colored_polygon(outline, Color("a8862a"))
+	# Inner, lighter heap so it reads as mounded.
+	var inner := PackedVector2Array()
+	for p in outline:
+		inner.append(p * 0.72)
+	draw_colored_polygon(inner, Color("c9a23e"))
+	for i in 140:
+		var a := rng.randf() * TAU
+		var d := sqrt(rng.randf()) * 21.0
+		var c := Vector2(cos(a) * d * 1.05, sin(a) * d * 0.85)
+		var ang := rng.randf() * TAU
+		var v := Vector2(cos(ang), sin(ang)) * rng.randf_range(4.0, 10.0)
+		var col: Color = tones[rng.randi() % tones.size()]
+		col.a = rng.randf_range(0.6, 1.0)
+		draw_line(c - v * 0.5, c + v * 0.5, col, rng.randf_range(0.8, 1.4))
+	# Light on the upper-left of the heap, shade on the lower-right.
+	draw_circle(Vector2(-6, -6), 9.0, Color(1.0, 0.95, 0.7, 0.12))
+	draw_circle(Vector2(8, 8), 10.0, Color(0.25, 0.15, 0.0, 0.1))
+	for i in 12:  # strays lying around the edge
+		var a := rng.randf() * TAU
+		var base := Vector2(cos(a) * 25.0, sin(a) * 21.0)
+		var ang := rng.randf() * TAU
+		draw_line(base, base + Vector2(cos(ang), sin(ang)) * rng.randf_range(4.0, 9.0), tones[rng.randi() % tones.size()], 1.0)
 
 
 # ---------------------------------------------------------------- covered wagon theme
