@@ -10,6 +10,8 @@ const MAX_WAIT := 25.0
 const MARGIN := 160.0  # how far outside the map a pass starts and ends
 
 var map_size := Vector2(2048, 1728)
+## Used to find lifted roofs (the shadow is cut out over a building's open interior).
+var renderer: MapRenderer
 var _wait := 0.0
 var _flying := false
 var _dir := Vector2.RIGHT
@@ -19,7 +21,7 @@ var _travelled := 0.0
 
 
 func _ready() -> void:
-	z_index = 11
+	z_index = MapRenderer.ROOF_Z + 1  # over the roofs: it falls on a roof, not into the room below
 	visible = false
 	_wait = randf_range(2.0, 6.0)
 
@@ -34,6 +36,7 @@ func _process(delta: float) -> void:
 	position += _dir * SPEED * delta
 	_travelled += SPEED * delta
 	rotation = _dir.angle()
+	queue_redraw()
 	if _travelled >= _end_dist:
 		_flying = false
 		visible = false
@@ -84,7 +87,20 @@ func _draw() -> void:
 			var q: Vector2 = HALF[i]
 			pts.append(Vector2(q.y, -q.x))
 		_shape = pts
-	var scaled := PackedVector2Array()
+	# Work in world space so lifted roofs (interiors in view) can be cut out of the shadow.
+	var to_world := global_transform
+	var parts: Array = [PackedVector2Array()]
 	for p in _shape:
-		scaled.append(p * SIZE)
-	draw_colored_polygon(scaled, Color(0, 0, 0, 0.3))
+		parts[0].append(to_world * (p * SIZE))
+	if renderer != null and is_instance_valid(renderer):
+		for roof: PackedVector2Array in renderer.lifted_roof_outlines():
+			var next: Array = []
+			for part: PackedVector2Array in parts:
+				for piece: PackedVector2Array in Geometry2D.clip_polygons(part, roof):
+					if not Geometry2D.is_polygon_clockwise(piece):  # clockwise = a hole; skipped
+						next.append(piece)
+			parts = next
+	draw_set_transform_matrix(to_world.affine_inverse())
+	for part: PackedVector2Array in parts:
+		if part.size() >= 3:
+			draw_colored_polygon(part, Color(0, 0, 0, 0.3))

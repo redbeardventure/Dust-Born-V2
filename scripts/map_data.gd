@@ -55,7 +55,7 @@ static var ROOFS: Dictionary = {
 	"roof_slate": {"label": "Grey slate", "a": Color("4d535c"), "b": Color("737b86"), "freq": 0.06, "outline": Color(0.07, 0.08, 0.1, 0.9), "planks": false, "plank_w": 16, "vertical": false, "speckle": 0.03},
 	"roof_thatch": {"label": "Thatch", "a": Color("8a7436"), "b": Color("b8a054"), "freq": 0.12, "outline": Color(0.2, 0.15, 0.05, 0.85), "planks": false, "speckle": 0.14},
 	"roof_tin": {"label": "Corrugated tin", "a": Color("6f747a"), "b": Color("9aa0a8"), "freq": 0.04, "outline": Color(0.1, 0.11, 0.12, 0.9), "planks": false, "plank_w": 16, "vertical": true, "speckle": 0.02},
-	"roof_train": {"label": "Train car roof (curved)", "shape": "round", "a": Color("3f444c"), "b": Color("5a606a"), "freq": 0.05, "outline": Color(0.05, 0.06, 0.07, 0.95), "planks": false, "plank_w": 32, "vertical": true, "speckle": 0.04},
+	"roof_train": {"label": "Train car roof (curved)", "shape": "round", "a": Color("3f444c"), "b": Color("5a606a"), "freq": 0.1, "outline": Color(0.05, 0.06, 0.07, 0.95), "planks": false, "plank_w": 16, "vertical": true, "speckle": 0.04},
 	"roof_canvas": {"label": "Wagon canvas (ribbed)", "shape": "round", "a": Color("cdbf9c"), "b": Color("e6dbbd"), "freq": 0.08, "outline": Color(0.38, 0.3, 0.18, 0.9), "planks": false, "ribs": 2, "speckle": 0.0},
 	"roof_canvas_dark": {"label": "Weathered canvas (ribbed)", "shape": "round", "a": Color("8d826a"), "b": Color("b0a587"), "freq": 0.09, "outline": Color(0.2, 0.17, 0.1, 0.9), "planks": false, "ribs": 2, "speckle": 0.04},
 	"roof_canvas_blue": {"label": "Blue wagon tarp (curved)", "shape": "round", "a": Color("4c6b92"), "b": Color("7193bd"), "freq": 0.08, "outline": Color(0.12, 0.18, 0.3, 0.9), "planks": false, "ribs": 2, "speckle": 0.0},
@@ -97,7 +97,7 @@ static var TERRAIN: Dictionary = {
 	"wood_planks_dark": {"label": "Wood: dark boards", "a": Color("2b1d12"), "b": Color("43301d"), "freq": 0.04, "outline": Color(0.05, 0.03, 0.02, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "speckle": 0.02},
 	"wood_worn": {"label": "Wood: worn, cracked", "a": Color("3a2a1b"), "b": Color("57402a"), "freq": 0.03, "outline": Color(0.06, 0.04, 0.02, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "cracks": true, "speckle": 0.01},
 	"wood_planks_light": {"label": "Wood: light planks", "a": Color("8a6a43"), "b": Color("b08c5a"), "freq": 0.04, "outline": Color(0.15, 0.1, 0.05, 0.6), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": false, "speckle": 0.0},
-	"wood_deck": {"label": "Wood: wide deck", "a": Color("5c3b21"), "b": Color("84582f"), "freq": 0.03, "outline": Color(0.1, 0.06, 0.03, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": false, "cracks": true, "speckle": 0.0},
+	"wood_deck": {"label": "Wood: wide deck", "a": Color("5c3b21"), "b": Color("84582f"), "freq": 0.03, "outline": Color(0.1, 0.06, 0.03, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 8, "vertical": false, "cracks": true, "speckle": 0.0},
 	"wood_braced": {"label": "Wood: braced beams", "a": Color("3a2818"), "b": Color("523a22"), "freq": 0.05, "outline": Color(0.05, 0.03, 0.02, 0.9), "blocks_scatter": true, "planks": false, "cross": 64, "speckle": 0.02},
 	"dark": {"label": "Dark floor", "a": Color("3a342e"), "b": Color("524a41"), "freq": 0.04, "outline": Color(0.08, 0.07, 0.06, 0.7), "blocks_scatter": true, "planks": false, "speckle": 0.04},
 	"carpet": {"label": "Carpet", "a": Color("2a6f35"), "b": Color("3d9448"), "freq": 0.08, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.0},
@@ -108,7 +108,7 @@ static var TERRAIN: Dictionary = {
 	# Objective area: walking into it ends the map (see game_view.gd). Placed with the Destination tool.
 	"destination": {"label": "Objective: destination", "a": Color(1.0, 0.82, 0.2, 0.28), "b": Color(1.0, 0.9, 0.4, 0.45), "freq": 0.03, "outline": Color(1.0, 0.82, 0.2, 0.9), "blocks_scatter": false, "planks": false, "speckle": 0.0},
 	# --- wood / deck options (vertical = boards run top-to-bottom, plank = board width in px, varied = per-board shade) ---
-	"wood_vertical": {"label": "Wood: mid boards (vertical)", "a": Color("6b4526"), "b": Color("8f6338"), "freq": 0.04, "outline": Color(0.1, 0.07, 0.04, 0.7), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": true, "speckle": 0.0},
+	"wood_vertical": {"label": "Wood: mid boards (vertical)", "a": Color("6b4526"), "b": Color("8f6338"), "freq": 0.04, "outline": Color(0.1, 0.07, 0.04, 0.7), "blocks_scatter": true, "planks": false, "plank_w": 8, "vertical": true, "speckle": 0.0},
 	"deck_ship": {"label": "Wood: ship deck (lengthwise)", "a": Color("5b3a20"), "b": Color("7d5632"), "freq": 0.05, "outline": Color(0.07, 0.04, 0.02, 0.9), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "speckle": 0.0},
 	"dock_weathered": {"label": "Wood: weathered dock", "a": Color("6b5638"), "b": Color("8f7852"), "freq": 0.05, "outline": Color(0.1, 0.08, 0.06, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 32, "vertical": false, "cracks": true, "speckle": 0.01},
 	"dock_vertical": {"label": "Wood: weathered dock (vertical)", "a": Color("6b5638"), "b": Color("8f7852"), "freq": 0.05, "outline": Color(0.1, 0.08, 0.06, 0.8), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "cracks": true, "speckle": 0.01},
@@ -164,7 +164,7 @@ static var TERRAIN: Dictionary = {
 	# --- covered wagon / trail theme ---
 	"trail_dust": {"label": "Trail dust", "a": Color("847a6a"), "b": Color("a39883"), "freq": 0.025, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.09},
 	"wagon_ruts": {"label": "Wagon ruts (packed dirt)", "a": Color("6b5c45"), "b": Color("88785a"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.1},
-	"wagon_boards": {"label": "Wagon: floor boards", "a": Color("6e4727"), "b": Color("93673b"), "freq": 0.04, "outline": Color(0.09, 0.05, 0.02, 0.9), "blocks_scatter": true, "planks": false, "plank_w": 16, "vertical": true, "speckle": 0.01},
+	"wagon_boards": {"label": "Wagon: floor boards", "a": Color("6e4727"), "b": Color("93673b"), "freq": 0.04, "outline": Color(0.09, 0.05, 0.02, 0.9), "blocks_scatter": true, "planks": false, "plank_w": 16, "uv_scale": 3.0, "vertical": true, "speckle": 0.01},
 	"wagon_rug": {"label": "Wagon: green rug", "a": Color("2c5446"), "b": Color("3d6f5d"), "freq": 0.07, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.0},
 	# --- burning village theme ---
 	"scorched_earth": {"label": "Burnt: scorched earth", "a": Color("2a1f17"), "b": Color("4d3826"), "freq": 0.05, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.08},
@@ -265,11 +265,13 @@ const THEME_ORDER := ["fantasy", "train", "desert", "snow", "town", "swamp", "co
 const WALL_STYLES := {
 	"wall": ["Stone wall", 12.0],
 	"basic": ["Basic (thin brown)", 4.0],
+	"barn": ["Old barn boards (thin red)", 4.0],
 	"hull": ["Train hull", 16.0],
 	"rail": ["Rail track", 70.0],
 	"wagon": ["Wagon side boards", 6.0],
 	"splintered": ["Splintered wood", 9.0],
 	"stone_brick": ["Stone brick (gray)", 12.0],
+	"sandstone_brick": ["Sandstone brick (tan)", 12.0],
 	# One-way edge: invisible in play, a purple arrowed line in the editor (see EdgeNode).
 	"edge": ["Edge (one-way)", 4.0],
 	# Fences (see FenceNode): low, see-through, projectiles fly over them.
@@ -281,7 +283,7 @@ const WALL_STYLES := {
 	"fence_panel": ["Fence: stone panels", 6.0],
 	"fence_rubble": ["Fence: low stone", 14.0],
 }
-const WALL_STYLE_ORDER := ["wall", "basic", "hull", "rail", "wagon", "splintered", "stone_brick", "edge", "fence", "fence_cap", "fence_iron",
+const WALL_STYLE_ORDER := ["wall", "basic", "barn", "hull", "rail", "wagon", "splintered", "stone_brick", "sandstone_brick", "edge", "fence", "fence_cap", "fence_iron",
 		"fence_cube", "fence_ball", "fence_panel", "fence_rubble"]
 
 

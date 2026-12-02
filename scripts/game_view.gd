@@ -519,6 +519,7 @@ func _ready() -> void:
 
 	var vulture := VultureShadow.new()
 	vulture.map_size = data["size"]
+	vulture.renderer = renderer
 	add_child(vulture)
 
 	var layer := CanvasLayer.new()

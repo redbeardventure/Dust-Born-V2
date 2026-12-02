@@ -4,9 +4,9 @@ extends Node2D
 ## Tools: Select, Polygon, Wall, Prop, Light, Spawn, NPC.
 ## Right or middle mouse drag = pan, wheel = zoom, arrows = pan. Ctrl+Z / Ctrl+Y undo / redo, Ctrl+S save.
 
-enum Tool { SELECT, POLYGON, WALL, PROP, LIGHT, SPAWN, NPC, ANIMAL, OPENING, ROOF, STAIRS, DESTINATION }
+enum Tool { SELECT, POLYGON, WALL, PROP, LIGHT, SPAWN, NPC, ANIMAL, OPENING, ROOF, STAIRS, DESTINATION, GROUPS }
 
-const TOOL_NAMES := ["Select (V)", "Polygon (P)", "Wall (W)", "Prop (O)", "Light (L)", "Spawn (T)", "NPC (N)", "Animal (A)", "Door / Window (D)", "Roof (H)", "Stairs (I)", "Destination (G)"]
+const TOOL_NAMES := ["Select (V)", "Polygon (P)", "Wall (W)", "Prop (O)", "Light (L)", "Spawn (T)", "NPC (N)", "Animal (A)", "Door / Window (D)", "Roof (H)", "Stairs (I)", "Destination (G)", "Saved groups (U)"]
 const PATROL_HINT := "PATROL AREA: click to add points. Click the first point, press Enter or right-click to close. Backspace removes the last point, Esc cancels."
 const TOOL_HINTS := [
 	"SELECT: click to select, drag to move. Drag white handles to edit points. Double-click an edge to add a point, right-click a point to remove it. Del deletes. [ ] change draw order. C copies, V pastes at the cursor. Drag on empty ground or an unselected floor to box-select (Shift adds; Shift-click toggles one). Ctrl+G groups, Ctrl+Shift+G ungroups, Ctrl+A selects all. Q / E rotate the selection 15° (hold to keep turning).",
@@ -21,7 +21,10 @@ const TOOL_HINTS := [
 	"ROOF: click to add points. Click the first point, press Enter or right-click to close. Roofs sit above everything. In play-test the whole roof lifts when one of its doors is opened (and stays off), while the player is near one of its windows, or when the player walks under it (a roof with no doors then stays off too). Use the roof button below the tools to show / hide them.",
 	"STAIRS: click to place a stairwell on the level you are editing (the level buttons at the bottom, or keys 0 / 1 / 2). Use the settings at the top to pick the level it leads to. It shows on both levels it joins; in play-test, walking onto it takes the player to the other level. Q / E rotate it; the arrow shows the way up.",
 	"DESTINATION: click to add points. Click the first point, press Enter or right-click to close. Walking into this area completes the map. Use the settings at the top to set the coins the player must carry and whether every bounty must be dead first.",
+	"SAVED GROUPS: pick a saved group in the bar at the top, then click to place a copy of it (as a new group, on the level you are editing). To save a group, select it and press the save-group button in the selection bar at the top.",
 ]
+const SAVED_GROUPS_PATH := "user://saved_groups.json"
+const TOOL_BTN := 34  # left tool bar button size (px)
 const GRID := 32.0
 const HANDLE_PX := 7.0
 const MAX_UNDO := 60
@@ -125,6 +128,13 @@ var drag_multi_orig: Array = []  # copies of the multi-selected items when a dra
 var marquee_start := Vector2.ZERO
 var _pending_hit: Array = []  # area (polygon / roof) under a press: selected on click, box-select on drag
 var group_btn: Button
+var save_group_btn: Button
+var groups_bar: PanelContainer
+var groups_opt: OptionButton
+var groups_delete_btn: Button
+var saved_groups: Array = []  # [{name, map}], map = a mini map dictionary in MapData.to_dict form
+var group_name_dialog: ConfirmationDialog
+var group_name_edit: LineEdit
 var ungroup_btn: Button
 const ROTATE_STEP_DEG := 15.0  # rotate buttons and Q / E turn the selection by this much
 var animal_bar: PanelContainer
@@ -370,14 +380,14 @@ func _build_tool_bar() -> void:
 	bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	ui.add_child(bar)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 4)
+	col.add_theme_constant_override("separation", 2)
 	bar.add_child(col)
 	var group := ButtonGroup.new()
 	for i in TOOL_NAMES.size():
 		var b := Button.new()
 		b.toggle_mode = true
 		b.button_group = group
-		b.custom_minimum_size = Vector2(44, 44)
+		b.custom_minimum_size = Vector2(TOOL_BTN, TOOL_BTN)
 		b.tooltip_text = TOOL_NAMES[i]
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_set_tool.bind(i))
@@ -405,7 +415,7 @@ func _build_tool_bar() -> void:
 	roof_toggle = Button.new()
 	roof_toggle.toggle_mode = true
 	roof_toggle.button_pressed = true
-	roof_toggle.custom_minimum_size = Vector2(44, 44)
+	roof_toggle.custom_minimum_size = Vector2(TOOL_BTN, TOOL_BTN)
 	roof_toggle.tooltip_text = "Show / hide roofs"
 	roof_toggle.focus_mode = Control.FOCUS_NONE
 	var roof_ic := Control.new()
@@ -423,6 +433,7 @@ func _build_tool_bar() -> void:
 	# The Destination tool goes last, below the roof toggle (it is still part of the tool group).
 	col.add_child(HSeparator.new())
 	col.move_child(tool_buttons[Tool.DESTINATION], -1)
+	col.move_child(tool_buttons[Tool.GROUPS], -1)  # saved groups: last
 	# Anchor to the left edge, vertically centred.
 	bar.anchor_left = 0.0
 	bar.anchor_right = 0.0
@@ -1437,6 +1448,7 @@ func _build_selection_bar() -> void:
 		["Rotate right 15° (E, hold to keep turning)", "rot_right", _rotate_by_field.bind(1.0)],
 		["Group: select and move together (Ctrl+G)", "group", _group_selected],
 		["Ungroup (Ctrl+Shift+G)", "ungroup", _ungroup_selected],
+		["Save this group to reuse on any map (Saved groups tool)", "save_group", _ask_save_group],
 	]
 	for d in defs:
 		var b := Button.new()
@@ -1454,6 +1466,8 @@ func _build_selection_bar() -> void:
 			group_btn = b
 		elif d[1] == "ungroup":
 			ungroup_btn = b
+		elif d[1] == "save_group":
+			save_group_btn = b
 		if d[1] == "rot_left" or d[1] == "rot_right":
 			b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS  # turn on mouse-down, not on release
 	# Moves the selected objects to another level (they leave this level's view).
@@ -1495,6 +1509,13 @@ func _draw_sel_icon(c: Control, kind: String) -> void:
 			var dir: Vector2 = (tip - arc[arc.size() - 2]).normalized()
 			var side := dir.orthogonal()
 			c.draw_colored_polygon(PackedVector2Array([tip + dir * 6.0 * u, tip + side * 5.0 * u, tip - side * 5.0 * u]), white)
+		"save_group":  # floppy disk over a small group frame
+			var sblue := Color(0.45, 0.65, 0.95, gcol.a)
+			c.draw_rect(Rect2(P.call(9, 8), Vector2(26, 28) * u), sblue)
+			c.draw_rect(Rect2(P.call(14, 8), Vector2(16, 9) * u), Color(0.95, 0.95, 0.95, gcol.a))
+			c.draw_rect(Rect2(P.call(13, 23), Vector2(18, 13) * u), Color(0.95, 0.95, 0.95, gcol.a))
+			c.draw_rect(Rect2(P.call(16, 26), Vector2(5, 5) * u), Color(1.0, 0.85, 0.2, gcol.a))
+			c.draw_circle(P.call(26, 29), 2.8 * u, Color(1.0, 0.85, 0.2, gcol.a))
 		"group", "ungroup":  # three shapes inside a dashed frame; ungroup = frame broken apart
 			c.draw_rect(Rect2(P.call(12, 13), Vector2(10, 10) * u), gcol)
 			c.draw_circle(P.call(29, 18), 5.0 * u, gcol)
@@ -1617,6 +1638,17 @@ func _draw_tool_icon(c: Control, tool_id: int) -> void:
 				var cx := 17.0 + float(k % 3) * 5.0
 				var cy := 11.0 + float(k / 3) * 5.0
 				c.draw_rect(Rect2(P.call(cx, cy), Vector2(5, 5) * u), Color(0.1, 0.1, 0.1) if (k + k / 3) % 2 == 0 else white)
+		Tool.GROUPS:  # dashed group frame holding shapes, with a green plus
+			var gcol := Color(0.55, 0.85, 1.0)
+			c.draw_rect(Rect2(P.call(11, 14), Vector2(9, 9) * u), gcol)
+			c.draw_circle(P.call(29, 18), 4.5 * u, gcol)
+			c.draw_colored_polygon(PackedVector2Array([P.call(14, 33), P.call(20, 25), P.call(26, 33)]), gcol)
+			var fr := [P.call(6, 8), P.call(38, 8), P.call(38, 38), P.call(6, 38), P.call(6, 8)]
+			for i in 4:
+				c.draw_dashed_line(fr[i], fr[i + 1], gold, 1.6 * u, 4.0 * u)
+			c.draw_circle(P.call(33, 33), 7.0 * u, Color(0.2, 0.7, 0.3))
+			c.draw_line(P.call(33, 29), P.call(33, 37), white, 2.0 * u)
+			c.draw_line(P.call(29, 33), P.call(37, 33), white, 2.0 * u)
 		Tool.ROOF:  # pitched roof with vertex dots
 			_draw_roof_icon(c, true)
 			for p in [P.call(6, 34), P.call(6, 24), P.call(22, 9), P.call(38, 24), P.call(38, 34)]:
@@ -1708,6 +1740,7 @@ func _build_ui() -> void:
 	_build_animal_bar()
 	_build_opening_bar()
 	_build_stairs_bar()
+	_build_groups_bar()
 
 	# Light settings bar at the top (shown for a selected light or the Light tool).
 	light_box = PanelContainer.new()
@@ -2004,8 +2037,10 @@ func _sync_ui() -> void:
 	if group_btn != null:
 		group_btn.disabled = _sel_list().size() < 2 or _sel_is_one_group()
 		ungroup_btn.disabled = not _sel_has_group()
+		save_group_btn.disabled = not _sel_is_one_group()
 		group_btn.get_child(0).queue_redraw()
 		ungroup_btn.get_child(0).queue_redraw()
+		save_group_btn.get_child(0).queue_redraw()
 	match sel_kind:
 		"polygon":
 			var ptype: String = data["polygons"][sel_idx]["type"]
@@ -2130,6 +2165,8 @@ func _update_light_box() -> void:
 		opening_bar.visible = sel_kind == "opening" or cur_tool == Tool.OPENING
 		if sel_kind != "opening":
 			opening_flip_check.disabled = false  # Door tool: the setting is for the next door placed
+	if groups_bar != null:
+		groups_bar.visible = cur_tool == Tool.GROUPS
 	if stairs_bar != null:
 		stairs_bar.visible = sel_kind == "stairs" or cur_tool == Tool.STAIRS
 		stairs_from_opt.disabled = sel_kind != "stairs"
@@ -2848,6 +2885,8 @@ func _on_key(e: InputEventKey) -> void:
 			_set_tool(Tool.ROOF)
 		KEY_I:
 			_set_tool(Tool.STAIRS)
+		KEY_U:
+			_set_tool(Tool.GROUPS)
 		KEY_0, KEY_1, KEY_2:
 			if not ctrl:
 				_set_level(e.keycode - KEY_0)
@@ -2879,6 +2918,8 @@ func _left_press(e: InputEventMouseButton) -> void:
 			_place_opening(pos)
 		Tool.STAIRS:
 			_place_stairs(sp)
+		Tool.GROUPS:
+			_place_saved_group(sp)
 		Tool.SPAWN:
 			push_undo()
 			data["spawn"] = sp
@@ -3179,6 +3220,12 @@ func _paste(at_cursor: bool) -> void:
 	else:
 		_paste_count += 1
 		delta = Vector2(GRID, GRID) * _paste_count
+	_insert_items(items, delta)
+
+
+## Adds copies of [[kind, item], ...] moved by `delta` to the map on the current level and selects them.
+## Groups among the items become new groups (fresh ids).
+func _insert_items(items: Array, delta: Vector2) -> void:
 	push_undo()
 	var new_groups := {}  # copied group id -> fresh id
 	var next_id := _next_group_id()
@@ -3213,6 +3260,140 @@ func _paste(at_cursor: bool) -> void:
 	if kinds.has("roof") and roof_toggle != null and not roof_toggle.button_pressed:
 		roof_toggle.button_pressed = true  # show the roof that was just pasted
 	_select_many(pasted)
+
+
+
+# ------------------------------------------------------------------ saved groups
+
+## Loads the saved group library (user://saved_groups.json).
+func _load_saved_groups() -> void:
+	saved_groups = []
+	if not FileAccess.file_exists(SAVED_GROUPS_PATH):
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVED_GROUPS_PATH))
+	if parsed is Dictionary and parsed.get("groups") is Array:
+		for g in parsed["groups"]:
+			if g is Dictionary and g.get("map") is Dictionary:
+				saved_groups.append({"name": str(g.get("name", "Group")), "map": g["map"]})
+
+
+func _store_saved_groups() -> void:
+	var f := FileAccess.open(SAVED_GROUPS_PATH, FileAccess.WRITE)
+	if f == null:
+		status_label.text = "Could not write %s" % SAVED_GROUPS_PATH
+		return
+	f.store_string(JSON.stringify({"groups": saved_groups}, "\t"))
+	f.close()
+
+
+func _build_groups_bar() -> void:
+	_load_saved_groups()
+	groups_bar = PanelContainer.new()
+	groups_bar.visible = false
+	_top_stack().add_child(groups_bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	groups_bar.add_child(row)
+	groups_opt = OptionButton.new()
+	groups_opt.custom_minimum_size.x = 220
+	groups_opt.tooltip_text = "Saved group to place. Click on the map to add it."
+	row.add_child(groups_opt)
+	groups_delete_btn = Button.new()
+	groups_delete_btn.text = "Delete saved group"
+	groups_delete_btn.focus_mode = Control.FOCUS_NONE
+	groups_delete_btn.pressed.connect(_delete_saved_group)
+	row.add_child(groups_delete_btn)
+	group_name_dialog = ConfirmationDialog.new()
+	group_name_dialog.title = "Save group"
+	group_name_dialog.ok_button_text = "Save"
+	var dbox := VBoxContainer.new()
+	var dl := Label.new()
+	dl.text = "Name for this group:"
+	dbox.add_child(dl)
+	group_name_edit = LineEdit.new()
+	group_name_edit.custom_minimum_size.x = 280
+	dbox.add_child(group_name_edit)
+	group_name_dialog.add_child(dbox)
+	group_name_dialog.register_text_enter(group_name_edit)
+	group_name_dialog.confirmed.connect(_save_group_confirmed)
+	add_child(group_name_dialog)
+	_refresh_groups_opt()
+
+
+func _refresh_groups_opt(select_name: String = "") -> void:
+	groups_opt.clear()
+	for g in saved_groups:
+		groups_opt.add_item(str(g["name"]))
+	if groups_opt.item_count == 0:
+		groups_opt.add_item("(no saved groups yet)")
+		groups_opt.disabled = true
+	else:
+		groups_opt.disabled = false
+		for i in saved_groups.size():
+			if str(saved_groups[i]["name"]) == select_name:
+				groups_opt.select(i)
+	groups_delete_btn.disabled = saved_groups.is_empty()
+
+
+func _ask_save_group() -> void:
+	if not _sel_is_one_group():
+		return
+	group_name_edit.text = ""
+	group_name_dialog.popup_centered()
+	group_name_edit.grab_focus()
+
+
+## Stores the selected group (positions relative to its centre) in the library; a group saved
+## under an existing name replaces it.
+func _save_group_confirmed() -> void:
+	if not _sel_is_one_group():
+		return
+	var gname := group_name_edit.text.strip_edges()
+	if gname == "":
+		gname = "Group %d" % (saved_groups.size() + 1)
+	var items: Array = []
+	for e in _sel_list():
+		items.append([e[0], data[KIND_KEYS[e[0]]][e[1]]])
+	var delta := -_items_center(items)
+	var mini := MapData.empty(str(data.get("theme", "fantasy")))
+	for e in items:
+		mini[KIND_KEYS[e[0]]].append(_translated(e[0], e[1], delta))
+	var entry := {"name": gname, "map": MapData.to_dict(mini)}
+	var replaced := false
+	for i in saved_groups.size():
+		if str(saved_groups[i]["name"]) == gname:
+			saved_groups[i] = entry
+			replaced = true
+	if not replaced:
+		saved_groups.append(entry)
+	_store_saved_groups()
+	_refresh_groups_opt(gname)
+	status_label.text = "Saved group '%s'. Use the Saved groups tool (U) to add it to any map." % gname
+
+
+func _delete_saved_group() -> void:
+	var i := groups_opt.selected
+	if i < 0 or i >= saved_groups.size():
+		return
+	saved_groups.remove_at(i)
+	_store_saved_groups()
+	_refresh_groups_opt()
+
+
+## Saved groups tool: adds the chosen group centred on `p`.
+func _place_saved_group(p: Vector2) -> void:
+	var i := groups_opt.selected
+	if i < 0 or i >= saved_groups.size():
+		status_label.text = "No saved group selected. Group objects, then press the save-group button first."
+		return
+	var mini := MapData.from_dict(saved_groups[i]["map"])
+	var items: Array = []
+	for kind in KIND_KEYS:
+		for item in mini[KIND_KEYS[kind]]:
+			items.append([kind, item])
+	if items.is_empty():
+		return
+	_insert_items(items, p)
 
 
 ## Copy of `item` moved by `delta` (points, positions and NPC patrol areas).

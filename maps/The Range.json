@@ -8,14 +8,18 @@
 			"disposition": "hostile",
 			"dmg_max": 3,
 			"dmg_min": 1,
+			"facing": 0.0,
 			"hp": 6,
 			"patrol": [],
 			"pos": [
-				1449.35,
-				712.73
+				1743.31,
+				1382.3
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -25,116 +29,18 @@
 			"disposition": "hostile",
 			"dmg_max": 8,
 			"dmg_min": 4,
+			"facing": 0.0,
 			"hp": 8,
 			"patrol": [],
 			"pos": [
 				1452.88,
 				441.23
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "snake",
 			"speed": 3,
-			"xp": 4
-		},
-		{
-			"actions": 1,
-			"aggro": 2.0,
-			"color": "orange",
-			"disposition": "hostile",
-			"dmg_max": 8,
-			"dmg_min": 4,
-			"hp": 8,
-			"patrol": [],
-			"pos": [
-				1192.66,
-				588.57
-			],
-			"species": "snake",
-			"speed": 3,
-			"xp": 4
-		},
-		{
-			"actions": 1,
-			"aggro": 2.0,
-			"color": "orange",
-			"disposition": "hostile",
-			"dmg_max": 8,
-			"dmg_min": 4,
-			"hp": 8,
-			"patrol": [],
-			"pos": [
-				1214.7,
-				777.46
-			],
-			"species": "snake",
-			"speed": 3,
-			"xp": 4
-		},
-		{
-			"actions": 1,
-			"aggro": 2.0,
-			"color": "orange",
-			"disposition": "hostile",
-			"dmg_max": 8,
-			"dmg_min": 4,
-			"hp": 8,
-			"patrol": [],
-			"pos": [
-				868.4,
-				648.39
-			],
-			"species": "snake",
-			"speed": 3,
-			"xp": 4
-		},
-		{
-			"actions": 1,
-			"aggro": 2.0,
-			"color": "orange",
-			"disposition": "hostile",
-			"dmg_max": 8,
-			"dmg_min": 4,
-			"hp": 8,
-			"patrol": [],
-			"pos": [
-				934.51,
-				834.13
-			],
-			"species": "snake",
-			"speed": 3,
-			"xp": 4
-		},
-		{
-			"actions": 1,
-			"aggro": 2.0,
-			"color": "orange",
-			"disposition": "hostile",
-			"dmg_max": 8,
-			"dmg_min": 4,
-			"hp": 8,
-			"patrol": [],
-			"pos": [
-				688.96,
-				1051.35
-			],
-			"species": "snake",
-			"speed": 3,
-			"xp": 4
-		},
-		{
-			"actions": 1,
-			"aggro": 2.0,
-			"color": "orange",
-			"disposition": "hostile",
-			"dmg_max": 8,
-			"dmg_min": 4,
-			"hp": 8,
-			"patrol": [],
-			"pos": [
-				619.7,
-				752.28
-			],
-			"species": "snake",
-			"speed": 3,
+			"stay": false,
 			"xp": 4
 		}
 	],
@@ -152,6 +58,19 @@
 			"pos": [
 				1563.6,
 				2070.32
+			],
+			"weapon": "none"
+		},
+		{
+			"disposition": "friendly",
+			"group": 1,
+			"head": 13,
+			"loot": "none",
+			"name": "NPC",
+			"patrol": [],
+			"pos": [
+				582.4,
+				663.01
 			],
 			"weapon": "none"
 		}
@@ -640,6 +559,28 @@
 				]
 			],
 			"type": "dirt"
+		},
+		{
+			"group": 1,
+			"points": [
+				[
+					535.06,
+					621.84
+				],
+				[
+					670.02,
+					621.84
+				],
+				[
+					670.02,
+					461.0
+				],
+				[
+					530.36,
+					462.57
+				]
+			],
+			"type": "gravel"
 		}
 	],
 	"props": [
@@ -1183,6 +1124,84 @@
 			"scale": 1.00657580386942,
 			"seed": 3024880040,
 			"type": "trunk"
+		},
+		{
+			"group": 1,
+			"pos": [
+				661.73,
+				520.99
+			],
+			"rot": 1.5707963267949,
+			"scale": 0.6,
+			"seed": 717995324,
+			"type": "fireplace_wall"
+		},
+		{
+			"group": 1,
+			"pos": [
+				512.59,
+				608.82
+			],
+			"rot": 3.43844003196033,
+			"scale": 0.75,
+			"seed": 1060284698,
+			"type": "barrel"
+		},
+		{
+			"group": 1,
+			"pos": [
+				512.0,
+				581.12
+			],
+			"rot": 3.43844003196033,
+			"scale": 0.75,
+			"seed": 1060284698,
+			"type": "barrel"
+		},
+		{
+			"group": 1,
+			"pos": [
+				512.59,
+				559.31
+			],
+			"rot": 3.43844003196033,
+			"scale": 0.75,
+			"seed": 1060284698,
+			"type": "barrel"
+		},
+		{
+			"group": 1,
+			"pos": [
+				512.59,
+				567.56
+			],
+			"rot": 3.43844003196033,
+			"scale": 0.75,
+			"seed": 1060284698,
+			"type": "barrel"
+		},
+		{
+			"group": 1,
+			"pos": [
+				685.9,
+				521.58
+			],
+			"rot": 2.96766316324267,
+			"scale": 0.5,
+			"seed": 2053119431,
+			"type": "chimney_metal"
+		},
+		{
+			"group": 1,
+			"opacity": 0.35,
+			"pos": [
+				680.59,
+				523.35
+			],
+			"rot": 1.0471975511966,
+			"scale": 0.35,
+			"seed": 1497726896,
+			"type": "chimney_smoke"
 		}
 	],
 	"roofs": [
@@ -1293,6 +1312,29 @@
 				]
 			],
 			"type": "roof_chimney"
+		},
+		{
+			"format": "plain",
+			"group": 1,
+			"points": [
+				[
+					526.15,
+					455.56
+				],
+				[
+					528.51,
+					626.51
+				],
+				[
+					675.88,
+					627.69
+				],
+				[
+					677.65,
+					453.79
+				]
+			],
+			"type": "roof_thatch"
 		}
 	],
 	"size": [
@@ -1303,6 +1345,7 @@
 		2475.33837890625,
 		691.96337890625
 	],
+	"stairs": [],
 	"theme": "desert",
 	"version": 2,
 	"walls": [
@@ -1398,6 +1441,62 @@
 			],
 			"style": "wagon",
 			"width": 6.0
+		},
+		{
+			"closed": true,
+			"group": 1,
+			"points": [
+				[
+					534.28,
+					620.27
+				],
+				[
+					531.93,
+					461.78
+				],
+				[
+					671.59,
+					461.0
+				],
+				[
+					670.8,
+					621.06
+				]
+			],
+			"style": "stone_brick",
+			"width": 12.0
+		},
+		{
+			"closed": false,
+			"group": 1,
+			"points": [
+				[
+					569.77,
+					701.37
+				],
+				[
+					467.79,
+					701.37
+				],
+				[
+					461.89,
+					402.5
+				],
+				[
+					723.63,
+					396.02
+				],
+				[
+					727.16,
+					704.91
+				],
+				[
+					634.02,
+					703.14
+				]
+			],
+			"style": "fence",
+			"width": 4.0
 		}
 	]
 }

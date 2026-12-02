@@ -117,6 +117,15 @@ const STYLES := [
 		"crown_base": Color("463a2c"), "crown_mid": Color("6e5d4a"), "crown_light": Color("94826a"),
 		"band": Color("2a2018"), "deco": "studs", "deco_col": Color("a0a0a0"),
 	},
+	# Full-size sombrero: very wide brim with a red trim, tall tapered crown. Keep new hats at the end.
+	{
+		"name": "Sombrero",
+		"brim": Vector2(17.0, 18.5), "square": 0.0, "wave": 0.03, "piping": Color("9a2a22"),
+		"base": Color("c8a458"), "mid": Color("d6b46a"), "light": Color("e8cc86"), "dark": Color("a88640"),
+		"crown": Vector2(7.5, 6.5), "taper": 0.3, "top": "teardrop",
+		"crown_base": Color("a88640"), "crown_mid": Color("d2b062"), "crown_light": Color("eed08a"),
+		"band": Color("9a2a22"), "deco": "conchos", "deco_col": Color("f0e2b8"),
+	},
 ]
 
 

@@ -2,6 +2,7 @@ class_name MapRenderer
 extends Node2D
 
 const SplinterWall := preload("res://scripts/splinter_wall_node.gd")
+const BarnWall := preload("res://scripts/barn_wall_node.gd")
 const EdgeWall := preload("res://scripts/edge_wall_node.gd")
 const StoneBrickWall := preload("res://scripts/stone_brick_wall_node.gd")
 ## Builds the visual (and optionally physical) scene for a map Dictionary.
@@ -310,7 +311,7 @@ func _upper_drawn_from_ground(level: int, p: Vector2) -> bool:
 func _in_looked_in_upper_roof(p: Vector2) -> bool:
 	for item in _roof_items:
 		if int(item["level"]) == MapData.LEVEL_UPPER and bool(item.get("looking_in", false)) \
-				and Geometry2D.is_point_in_polygon(p, item["pts"]):
+				and _in_outline(p, item["pts"]):
 			return true
 	return false
 
@@ -703,13 +704,14 @@ static func _plank_uv(type: String, pts: PackedVector2Array) -> PackedVector2Arr
 		return pts
 	var across := _long_axis(pts)  # the long side; boards run at right angles to it
 	var along := Vector2(-across.y, across.x)  # the short side's direction: where the boards point
+	var k := float(def.get("uv_scale", 1.0))  # > 1 draws the boards smaller (3 = a third of the size)
 	var uv := PackedVector2Array()
 	for p in pts:
 		# The texture's boards run down its y axis when "vertical", along x otherwise.
 		if bool(def.get("vertical", false)):
-			uv.append(Vector2(p.dot(across), p.dot(along)))
+			uv.append(Vector2(p.dot(across), p.dot(along)) * k)
 		else:
-			uv.append(Vector2(p.dot(along), p.dot(across)))
+			uv.append(Vector2(p.dot(along), p.dot(across)) * k)
 	return uv
 
 
@@ -1048,12 +1050,19 @@ func _add_wall_piece(pts: PackedVector2Array, closed: bool, width: float, style:
 		sw.closed = closed
 		sw.width = width
 		visuals.append(sw)
-	elif style == "stone_brick":  # even gray blocks in staggered rows (draws its own shadow)
+	elif style == "barn":  # thin red vertical boards (draws its own shadow)
+		var bw := BarnWall.new()
+		bw.points = pts
+		bw.closed = closed
+		bw.width = width
+		visuals.append(bw)
+	elif style == "stone_brick" or style == "sandstone_brick":  # even gray blocks in staggered rows (draws its own shadow)
 		var sb := StoneBrickWall.new()
 		sb.points = pts
 		sb.closed = closed
 		sb.width = width
 		sb.flat_ends = flat_ends
+		sb.sandstone = style == "sandstone_brick"
 		visuals.append(sb)
 	else:
 		visuals = [_wall_line(pts, closed, width + 8.0, MapData.shadow_color(0.28), Vector2(5, 7), flat_ends),
@@ -1285,6 +1294,13 @@ func rebuild_openings() -> void:
 		node.physics = physics_enabled
 		node.position = o["pos"]
 		node.rotation = float(o["rot"])
+		# Sit exactly on the wall's centre line, along its direction and as thick as the wall, so the
+		# frame never sticks out of (or falls short of) the wall faces.
+		var fit := _fit_to_wall(o)
+		if not fit.is_empty():
+			node.position = fit["pos"]
+			node.rotation = fit["rot"]
+			node.thick = fit["thick"]
 		node.z_index = level_z(node.level)  # with its level's walls, above that level's floors
 		_openings.add_child(node)
 		var on_building := false  # doors and windows sit on a building's edge, which point-in-roof can miss
@@ -1294,6 +1310,37 @@ func rebuild_openings() -> void:
 				break
 		_reg(node, "opening", node.level, o["pos"], on_building)
 	_apply_levels()
+
+
+## The wall (same level, same rule as the gap cut in _build_walls) that opening `o` sits on:
+## {pos, rot, thick} with pos on the wall's centre line, rot along the segment (keeping the
+## opening's facing) and thick = the wall's width. Empty when no wall is close enough.
+func _fit_to_wall(o: Dictionary) -> Dictionary:
+	var pos: Vector2 = o["pos"]
+	var lvl := _lv_of(o)
+	var best := {}
+	var best_d := OPENING_SNAP
+	for w in data["walls"]:
+		var style := str(w.get("style", "wall"))
+		if style == "rail" or style == "edge" or _lv_of(w) != lvl:
+			continue
+		var pts: PackedVector2Array = w["points"]
+		var segs := pts.size() if bool(w["closed"]) else pts.size() - 1
+		for i in segs:
+			var a := pts[i]
+			var b := pts[(i + 1) % pts.size()]
+			if a.distance_to(b) < 0.01:
+				continue
+			var c := Geometry2D.get_closest_point_to_segment(pos, a, b)
+			var d := pos.distance_to(c)
+			if d < best_d:
+				best_d = d
+				var ang := (b - a).angle()
+				var stored := float(o["rot"])
+				if cos(ang - stored) < 0.0:
+					ang += PI  # keep the side the opening faces
+				best = {"pos": c, "rot": ang, "thick": float(w["width"])}
+	return best
 
 
 ## Closest door to `pos` that is within its own reach, or null.
@@ -1999,18 +2046,50 @@ func update_roof_fade(pos: Vector2, delta: float) -> void:
 			_last_lifted_upper = key
 			_apply_levels()
 	# Doors and windows of a building whose roof is off are plain to see: their flags go away.
+	# An opening still under any visible, covering roof (e.g. a second floor over a ground-floor
+	# roof that has lifted) keeps its flag.
 	var uncovered := {}
+	var still_covered := {}
 	for item in _roof_items:
-		if item["hidden"] or float(item["alpha"]) > 0.5:
+		if item["hidden"]:
 			continue
+		var lifted := float(item["alpha"]) <= 0.5
+		# A lifted second-floor roof only uncovers the ground floor's openings while the player is
+		# looking into that building: otherwise the second floor itself is still drawn over them.
+		var below_open := lifted and bool(item.get("looking_in", false))
 		for key in ["doors", "windows", "below_doors", "below_windows"]:
+			var open_here := below_open if key.begins_with("below_") else lifted
 			for op in item.get(key, []):
 				if is_instance_valid(op):
-					uncovered[op] = true
+					if open_here:
+						uncovered[op] = true
+					else:
+						still_covered[op] = true
+	# From the ground floor the second floor is drawn over a building's ground-floor doors and
+	# windows unless the player is looking into it: those openings aren't drawn, only flagged.
+	var under_floor := {}
+	if physics_enabled and current_level == MapData.LEVEL_GROUND and not show_all_levels:
+		for item in _roof_items:
+			if item["hidden"] or int(item["level"]) != MapData.LEVEL_UPPER or bool(item.get("looking_in", false)):
+				continue
+			for key in ["below_doors", "below_windows"]:
+				for op in item.get(key, []):
+					if is_instance_valid(op):
+						under_floor[op] = true
 	for n in _openings.get_children():
 		var op := n as OpeningNode
 		if op != null:
-			op.roof_open = uncovered.has(op)
+			op.roof_open = uncovered.has(op) and not still_covered.has(op)
+			op.under_floor = under_floor.has(op)
+
+
+## Outlines of the roofs that are lifted right now (their interiors are in view).
+func lifted_roof_outlines() -> Array:
+	var out: Array = []
+	for item in _roof_items:
+		if not item["hidden"] and float(item["alpha"]) < 0.5:
+			out.append(item["pts"])
+	return out
 
 
 func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
@@ -2037,7 +2116,8 @@ func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
 		# Uses the full outline (not the indoor margin), so walking along an inside wall keeps the
 		# second floor hidden.
 		item["looking_in"] = in_below or peeking or _under_building_below(item, pos)
-		_fade_roof(item, not peeking and not bool(item.get("entered_below", false)) \
+		# Whenever the second floor is hidden (looking_in), its roof lifts with it.
+		_fade_roof(item, not bool(item["looking_in"]) and not bool(item.get("entered_below", false)) \
 				and not bool(item.get("opened", false)), delta)
 		return
 	if not item.has("doors"):
@@ -2062,7 +2142,40 @@ func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
 				if is_instance_valid(w) and w.position.distance_to(pos) < WINDOW_REVEAL_DIST:
 					covered = false  # looking in through a window
 					break
+	# A ground-floor roof touching a second floor that is hidden right now (the player is looking
+	# into that building) lifts with it, so it doesn't hang over the view.
+	if covered and int(item["level"]) == MapData.LEVEL_GROUND and current_level == MapData.LEVEL_GROUND:
+		for up in _upper_touching(item):
+			if bool(up.get("looking_in", false)):
+				covered = false
+				break
 	_fade_roof(item, covered, delta)
+
+
+## The second-floor roofs whose outline overlaps or touches the ground-floor roof `item` (cached).
+func _upper_touching(item: Dictionary) -> Array:
+	if not item.has("touch_upper"):
+		var out: Array = []
+		var pts: PackedVector2Array = item["pts"]
+		for other in _roof_items:
+			if int(other["level"]) != MapData.LEVEL_UPPER:
+				continue
+			var opts: PackedVector2Array = other["pts"]
+			var touch := not Geometry2D.intersect_polygons(pts, opts).is_empty()
+			if not touch:
+				for v in pts:
+					if MapData.dist_to_path(v, opts, true) < OUTLINE_TOLERANCE:
+						touch = true
+						break
+			if not touch:
+				for v in opts:
+					if MapData.dist_to_path(v, pts, true) < OUTLINE_TOLERANCE:
+						touch = true
+						break
+			if touch:
+				out.append(other)
+		item["touch_upper"] = out
+	return item["touch_upper"]
 
 
 func _fade_roof(item: Dictionary, covered: bool, delta: float) -> void:
@@ -2085,6 +2198,18 @@ func _link_openings_below(item: Dictionary) -> void:
 	for other in _roof_items:
 		if int(other["level"]) == MapData.LEVEL_GROUND and Geometry2D.is_point_in_polygon(c, other["pts"]):
 			outlines.append(other["pts"])
+	# This building's second-floor floors (solid level-2 polygons overlapping the roof): a floor or
+	# balcony can reach past the roof edge, over a ground-floor door further out.
+	var floors: Array = []
+	for p in data.get("polygons", []):
+		if _lv_of(p) != MapData.LEVEL_UPPER:
+			continue
+		var fpts: PackedVector2Array = p["points"]
+		var tdef: Dictionary = MapData.TERRAIN.get(str(p["type"]), {})
+		if fpts.size() < 3 or tdef.is_empty() or (tdef["a"] as Color).a < 0.99:
+			continue  # overlays (shadow, moss...) aren't floors
+		if not Geometry2D.intersect_polygons(fpts, pts).is_empty():
+			floors.append(fpts)
 	var doors: Array = []
 	var windows: Array = []
 	for n in _openings.get_children():
@@ -2097,6 +2222,14 @@ func _link_openings_below(item: Dictionary) -> void:
 				on_building = true
 				break
 		if not on_building:
+			# Under (or right at the edge of) one of its second-floor floors: the opening's frame and
+			# swinging leaves would show along the floor's edge.
+			var reach := op.thick * 0.5 + 12.0
+			for f in floors:
+				if Geometry2D.is_point_in_polygon(op.position, f) or MapData.dist_to_path(op.position, f, true) < reach:
+					on_building = true
+					break
+		if not on_building:
 			continue
 		if op.kind == "door":
 			doors.append(op)
@@ -2104,7 +2237,12 @@ func _link_openings_below(item: Dictionary) -> void:
 			windows.append(op)
 		if not op.has_badge_side():
 			var probe := op.position + Vector2(0, 30).rotated(op.rotation)
-			op.set_outside(-1.0 if Geometry2D.is_point_in_polygon(probe, pts) else 1.0)
+			var probe_in := false
+			for o in outlines:
+				if Geometry2D.is_point_in_polygon(probe, o):
+					probe_in = true
+					break
+			op.set_outside(-1.0 if probe_in else 1.0)
 	item["below_doors"] = doors
 	item["below_windows"] = windows
 
@@ -2152,14 +2290,25 @@ func _inside_roof_below(item: Dictionary, p: Vector2) -> bool:
 ## True when `p` is anywhere inside the outline of the second-floor roof `item` or of a
 ## ground-floor roof under it (no indoor margin: right up against the walls counts).
 func _under_building_below(item: Dictionary, p: Vector2) -> bool:
-	if Geometry2D.is_point_in_polygon(p, item["pts"]):
+	if _in_outline(p, item["pts"]):
 		return true
 	var c := MapData.centroid(item["pts"])
 	for other in _roof_items:
 		if int(other["level"]) == MapData.LEVEL_GROUND and Geometry2D.is_point_in_polygon(c, other["pts"]) \
-				and Geometry2D.is_point_in_polygon(p, other["pts"]):
+				and _in_outline(p, other["pts"]):
 			return true
 	return false
+
+
+## How far (px) outside an outline still counts as on it. Point-in-polygon is unreliable exactly on
+## an edge (the right and bottom edges read as outside), which made the second floor flicker into
+## view when standing against those walls.
+const OUTLINE_TOLERANCE := 12.0
+
+
+## `p` is inside the polygon `pts` or right on / against its edge.
+func _in_outline(p: Vector2, pts: PackedVector2Array) -> bool:
+	return Geometry2D.is_point_in_polygon(p, pts) or MapData.dist_to_path(p, pts, true) < OUTLINE_TOLERANCE
 
 
 ## How far inside a roof's outline the player must be to count as indoors. Roof outlines usually

@@ -13,6 +13,15 @@ var flip := false  # door: hinged at the right-hand end instead of the left (mir
 ## The roof over this door / window is off (set each frame by MapRenderer): the opening is plain
 ## to see, so its flag isn't needed.
 var roof_open := false
+## A ground-floor opening with the second floor drawn over it (set each frame by MapRenderer): the
+## opening itself isn't drawn, only its flag, which stays up even for an open door.
+var under_floor := false:
+	set(v):
+		if v != under_floor:
+			under_floor = v
+			queue_redraw()
+			if _badge != null:
+				_badge.queue_redraw()
 var width := 48.0
 var thick := 12.0
 var physics := false  # build collision (play-test only)
@@ -58,8 +67,11 @@ func _ready() -> void:
 		var body := StaticBody2D.new()
 		_door_body = body
 		_shape = CollisionShape2D.new()
-		var rs := RectangleShape2D.new()
-		rs.size = Vector2(width, t)
+		# A line along the wall's centre, exactly like the wall pieces either side of the gap, so
+		# walking along the wall face passes the door / window with no step or lip.
+		var rs := SegmentShape2D.new()
+		rs.a = Vector2(-width * 0.5 - 0.5, 0)
+		rs.b = Vector2(width * 0.5 + 0.5, 0)
 		_shape.shape = rs
 		body.add_child(_shape)
 		add_child(body)
@@ -98,7 +110,7 @@ func _ready() -> void:
 
 
 func _t() -> float:
-	return maxf(thick, 10.0)
+	return maxf(thick, 4.0)
 
 
 ## +1 = hinge at the left end (local -x), -1 = flipped to the right end. Batwings have both.
@@ -150,7 +162,7 @@ func update_badge(player_pos: Vector2, player_level: int = -1) -> void:
 	if level != player_level or level != MapRenderer.active_level or not is_visible_in_tree() or roof_open:
 		_badge.visible = false
 		return
-	var near := global_position.distance_to(player_pos) <= BADGE_SHOW_DIST and not (kind == "door" and is_open)
+	var near := global_position.distance_to(player_pos) <= BADGE_SHOW_DIST and (under_floor or not (kind == "door" and is_open))
 	if near != _badge.visible:
 		_badge.visible = near
 
@@ -310,6 +322,8 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
+	if under_floor:
+		return  # hidden under the second floor; the flag marks it instead
 	if kind == "window":
 		_draw_window()
 	else:
@@ -355,7 +369,7 @@ func _draw_door() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Door frame posts at both ends.
 	for sx in [-1.0, 1.0]:
-		var post := Rect2(Vector2(sx * w * 0.5 - 2.5, -t * 0.5 - 1.0), Vector2(5.0, t + 2.0))
+		var post := Rect2(Vector2(sx * w * 0.5 - 2.5, -t * 0.5), Vector2(5.0, t))
 		draw_rect(post, Color("3a2818"))
 		draw_rect(post, edge, false, 1.0)
 	if _flash > 0.0:  # kick impact

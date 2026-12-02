@@ -7,11 +7,15 @@ var points := PackedVector2Array()
 var closed := false
 var width := 12.0
 var flat_ends := false
+## Set true for the tan sandstone palette.
+var sandstone := false
 
 const SHADOW_OFFSET := Vector2(5, 7)
-const MORTAR := Color(0.2, 0.2, 0.22)
+const GRAY_MORTAR := Color(0.2, 0.2, 0.22)
 const BLOCK_LEN := 14.0
-const TONES := [Color("8c8d90"), Color("919295"), Color("86878b"), Color("95969a"), Color("8a8b8f")]
+const SAND_MORTAR := Color(0.36, 0.27, 0.17)
+const SAND_TONES := [Color("c4a272"), Color("cba97a"), Color("bb9a6a"), Color("d0ae80"), Color("c0a070")]
+const GRAY_TONES := [Color("8c8d90"), Color("919295"), Color("86878b"), Color("95969a"), Color("8a8b8f")]
 
 
 func _ready() -> void:
@@ -21,6 +25,8 @@ func _ready() -> void:
 func _draw() -> void:
 	if points.size() < 2:
 		return
+	var MORTAR: Color = SAND_MORTAR if sandstone else GRAY_MORTAR
+	var TONES: Array = SAND_TONES if sandstone else GRAY_TONES
 	var path := PackedVector2Array(points)
 	if closed and path.size() > 2:
 		path.append(path[0])
