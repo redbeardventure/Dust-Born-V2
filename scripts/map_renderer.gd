@@ -282,6 +282,13 @@ func set_lighting(on: bool) -> void:
 func set_level(l: int) -> void:
 	current_level = clampi(l, MapData.LEVEL_BASEMENT, MapData.LEVEL_UPPER)
 	active_level = current_level
+	if current_level == MapData.LEVEL_UPPER:
+		# Up the stairs: the second floor is shown again. Seen from below later on, it is drawn
+		# over its building once more until the player goes back into that ground floor.
+		for item in _roof_items:
+			if int(item["level"]) == MapData.LEVEL_UPPER:
+				item.erase("entered_below")
+				item["looking_in"] = false
 	_apply_levels()
 
 
@@ -2168,6 +2175,55 @@ func _sync_roof_groups() -> void:
 					m["entered_below"] = true
 
 
+## Play-test: the player has just taken the stairs `st` and stands at `pos` on the new current
+## level. Stairs often end close to a wall, inside the indoor margin that normally keeps a roof
+## on, so the building they came up (or down) into is uncovered straight away: its roof lifts
+## for good, and seen from the ground floor its second floor stops being drawn.
+func note_stairs_arrival(pos: Vector2, st: StairsNode = null) -> void:
+	if not physics_enabled:
+		return
+	var spots: Array = [pos]
+	if st != null and is_instance_valid(st):
+		spots.append(st.global_position)
+	for item in _roof_items:
+		var pts: PackedVector2Array = item["pts"]
+		var hit := false
+		for s: Vector2 in spots:
+			if Geometry2D.is_point_in_polygon(s, pts):  # really inside (an outside staircase against a wall doesn't count)
+				hit = true
+				break
+		if not hit:
+			continue
+		var lvl := int(item["level"])
+		if lvl == current_level:
+			item["opened"] = true
+		elif lvl == MapData.LEVEL_UPPER and current_level == MapData.LEVEL_GROUND:
+			item["entered_below"] = true
+			item["looking_in"] = true
+		else:
+			continue
+		# Gone at once: the stairs cross-fade covers the switch, so there is no pop.
+		item["alpha"] = 0.0
+		var node: Node2D = item["node"]
+		node.modulate.a = 0.0
+		node.visible = false
+	_sync_roof_groups()
+	# A second floor without a roof, come down under it: lifted straight away as well.
+	if current_level == MapData.LEVEL_GROUND:
+		if not _floor_groups_ok:
+			_build_floor_groups()
+		for g: Dictionary in _floor_groups:
+			if _lifted_floors.has(g):
+				continue
+			for poly: PackedVector2Array in g["polys"]:
+				if Geometry2D.is_point_in_polygon(pos, poly):
+					_lifted_floors.append(g)
+					break
+		_lifted_floor_key = ""  # recomputed (and kept, as the player is under it) next frame
+	_last_lifted_upper = _lifted_upper_key()
+	_apply_levels()
+
+
 func set_roofs_visible(on: bool) -> void:
 	roofs_visible = on
 	_roofs.visible = on
@@ -2262,7 +2318,10 @@ func _update_roof(item: Dictionary, pos: Vector2, delta: float) -> void:
 		# the full outline keeps it hidden, so walking along an inside wall doesn't bring the
 		# second floor back. Standing against an outside wall never counts.
 		var was_in := bool(item.get("looking_in", false))
-		item["looking_in"] = in_below or peeking or (was_in and _under_building_below(item, pos))
+		# Once the player has been inside the ground floor, the second floor stays hidden after they
+		# walk back out: only the ground floor shows until they go up the stairs (see set_level).
+		item["looking_in"] = in_below or peeking or bool(item.get("entered_below", false)) \
+				or (was_in and _under_building_below(item, pos))
 		# Whenever the second floor is hidden (looking_in), its roof lifts with it.
 		_fade_roof(item, not bool(item["looking_in"]) and not bool(item.get("entered_below", false)) \
 				and not bool(item.get("opened", false)), delta)

@@ -8,6 +8,7 @@
 			"disposition": "hostile",
 			"dmg_max": 5,
 			"dmg_min": 3,
+			"facing": 0.0,
 			"hp": 24,
 			"patrol": [
 				[
@@ -31,8 +32,11 @@
 				905.32,
 				2015.1
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -42,14 +46,18 @@
 			"disposition": "hostile",
 			"dmg_max": 5,
 			"dmg_min": 3,
+			"facing": 0.0,
 			"hp": 24,
 			"patrol": [],
 			"pos": [
 				595.27,
 				2009.63
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -59,6 +67,7 @@
 			"disposition": "hostile",
 			"dmg_max": 5,
 			"dmg_min": 3,
+			"facing": 0.0,
 			"hp": 24,
 			"patrol": [
 				[
@@ -90,8 +99,11 @@
 				819.97,
 				2012.05
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -101,6 +113,7 @@
 			"disposition": "hostile",
 			"dmg_max": 5,
 			"dmg_min": 3,
+			"facing": 0.0,
 			"hp": 24,
 			"patrol": [
 				[
@@ -128,8 +141,11 @@
 				884.3,
 				1929.98
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -139,6 +155,7 @@
 			"disposition": "hostile",
 			"dmg_max": 5,
 			"dmg_min": 3,
+			"facing": 0.0,
 			"hp": 24,
 			"patrol": [
 				[
@@ -170,8 +187,11 @@
 				814.08,
 				1918.0
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -181,14 +201,18 @@
 			"disposition": "hostile",
 			"dmg_max": 5,
 			"dmg_min": 3,
+			"facing": 0.0,
 			"hp": 24,
 			"patrol": [],
 			"pos": [
 				760.72,
 				2078.36
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -198,14 +222,18 @@
 			"disposition": "hostile",
 			"dmg_max": 5,
 			"dmg_min": 3,
+			"facing": 0.0,
 			"hp": 24,
 			"patrol": [],
 			"pos": [
 				717.11,
 				1899.01
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "rat",
 			"speed": 4,
+			"stay": false,
 			"xp": 2
 		},
 		{
@@ -215,14 +243,18 @@
 			"disposition": "flee",
 			"dmg_max": 7,
 			"dmg_min": 3,
+			"facing": 0.0,
 			"hp": 25,
 			"patrol": [],
 			"pos": [
 				365.75,
 				1238.3
 			],
+			"saddle": false,
+			"scale": 1.0,
 			"species": "deer",
 			"speed": 6,
+			"stay": false,
 			"xp": 12
 		}
 	],
@@ -2788,44 +2820,44 @@
 		{
 			"points": [
 				[
-					1408.94,
-					1957.03
+					788.54,
+					1946.14
 				],
 				[
-					1407.93,
-					2098.56
+					784.68,
+					2108.34
 				],
 				[
-					1425.03,
-					2108.58
+					816.68,
+					2111.1
 				],
 				[
-					1446.25,
-					2111.53
+					853.09,
+					2111.65
 				],
 				[
-					1419.25,
-					2093.69
+					890.06,
+					2108.34
 				],
 				[
-					1425.88,
-					2046.33
+					890.61,
+					2098.96
 				],
 				[
-					1503.08,
-					2043.48
+					890.61,
+					2039.38
 				],
 				[
-					1475.13,
-					1967.23
+					887.3,
+					1945.59
 				],
 				[
-					1419.25,
-					2035.43
+					857.51,
+					1937.86
 				],
 				[
-					1418.36,
-					1948.66
+					822.75,
+					1937.86
 				]
 			],
 			"type": "roof_canvas_dark"
@@ -2952,6 +2984,7 @@
 		53.5250968933105,
 		2075.85034179688
 	],
+	"stairs": [],
 	"theme": "desert",
 	"version": 2,
 	"walls": [
@@ -3061,6 +3094,10 @@
 				[
 					788.07,
 					1949.57
+				],
+				[
+					784.68,
+					2028.34
 				],
 				[
 					787.24,

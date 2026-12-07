@@ -237,6 +237,7 @@ func _take_stairs(st: StairsNode) -> void:
 		_level_fade.visible = true
 		_stairs_on = null  # re-read where they stand next frame, as if they just stepped on
 		_set_level(dest)
+		renderer.note_stairs_arrival(player.global_position, st)  # uncover the building they came into
 		_flash_message("%s the stairs to the %s" % ["Up" if up else "Down", MapData.LEVEL_NAMES[dest].to_lower()]))
 	tw.tween_property(_level_fade, "modulate:a", 0.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_callback(func() -> void:

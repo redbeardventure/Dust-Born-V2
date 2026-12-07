@@ -339,8 +339,10 @@ func _draw_door() -> void:
 	var wood := Color("7a5230")
 	var wood_hi := Color("9a6c42")
 	var edge := Color(0.1, 0.07, 0.04, 0.95)
-	# Floor strip under the doorway, visible once the leaf has swung away.
-	draw_rect(Rect2(-w * 0.5, -t * 0.5, w, t), Color(0.22, 0.16, 0.1))
+	# Dark backing in the doorway only while the door is shut; once it opens (or starts to swing)
+	# the doorway is left empty, so the floor beneath shows through.
+	if not is_open and absf(_angle) < 0.01:
+		draw_rect(Rect2(-w * 0.5, -t * 0.5, w, t), Color(0.22, 0.16, 0.1))
 	if batwing:
 		# Two short saloon-style leaves, each hinged at its own side of the doorway.
 		var leaf_len := _leaf_len()
