@@ -27,7 +27,6 @@ const CACTUS_HP := 40
 signal defeated(node: Node)
 
 # ---- weapon pickup ("weapon" prop; the gun is in `loot`) ----
-const PICKUP_RANGE := 22.0  # px from the gun to the player's centre
 const WEAPON_BOX := 34.0  # px the gun picture is drawn in
 const RING_RADIUS := 22.0  # selection ring around the gun
 var _pickup_live := false  # play-test: pulses in size and can be picked up
@@ -39,24 +38,40 @@ var _t := 0.0
 var _smoke_t := 0.0  # drives the drifting smoke animation
 
 
-## Play-test only: the gun floats (eases smaller and back) and is picked up when the player walks over it.
+const PICKUP_GLOW_STYLE := "gold"  # ProjectileFx style drawn around a gun lying on the ground
+const PICKUP_GLOW_R := 11.0        # radius (px) of that glow
+const PICKUP_GLOW_ALPHA := 0.25    # glow strength (1 = full)
+var _glow: Node2D
+
+
+## Play-test only: the gun floats (eases smaller and back) inside a moving glow (the Gold Cyclone
+## orb look). It is taken with the Pickup button / E when the player stands next to it.
 func make_pickup() -> void:
 	_pickup_live = true
+	add_to_group("weapon_pickups")
+	# The glow lives on a child drawn behind the gun, additive and unshaded so it also shines at night.
+	_glow = Node2D.new()
+	_glow.show_behind_parent = true
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	_glow.material = mat
+	_glow.modulate = Color(1, 1, 1, PICKUP_GLOW_ALPHA)
+	_glow.draw.connect(func() -> void:
+		var pulse := 1.0 + 0.03 * sin(_t * 2.0)
+		ProjectileFx.draw(_glow, PICKUP_GLOW_STYLE, Vector2.ZERO, PICKUP_GLOW_R * pulse, _t))
+	add_child(_glow)
 
 
-## Play-test only: a bottle the player can pick up with E when close (see Player.pick_up_bottle).
+## Play-test only: a bottle the player can pick up with E when close (see Player.pick_up_nearest).
 func make_bottle_pickup() -> void:
 	add_to_group("bottles")
 
 
 func _tick_pickup(delta: float) -> void:
-	_t += delta
-	var p := get_tree().get_first_node_in_group("player") as Node2D
-	if p != null and level == MapRenderer.active_level and p.has_method("pick_up_weapon") and p.global_position.distance_to(global_position) < PICKUP_RANGE * maxf(scale.x, 1.0):
-		_pickup_live = false
-		p.call("pick_up_weapon", loot)
-		queue_free()
-		return
+	_t += delta  # animation only: the gun is taken with the Pickup button (see Player.pick_up_nearest)
+	if _glow != null:
+		_glow.queue_redraw()
 	queue_redraw()
 
 
@@ -67,11 +82,13 @@ func _draw_weapon_pickup() -> void:
 	# it eases between full size (raised) and a bit smaller (lowered) on a smooth cosine curve.
 	var rise := 1.0  # 0 = lowest, 1 = highest
 	if _pickup_live:
-		rise = 0.5 + 0.5 * cos(_t * 2.2)
-	var s := lerpf(0.86, 1.0, rise)
-	# Selection ring: a steady ring around the gun (dark edge under a light line so it shows on any ground).
-	draw_arc(Vector2.ZERO, RING_RADIUS, 0.0, TAU, 40, Color(0, 0, 0, 0.45), 3.5)
-	draw_arc(Vector2.ZERO, RING_RADIUS, 0.0, TAU, 40, Color(1.0, 0.92, 0.55, 0.95), 1.8)
+		rise = 0.5 + 0.5 * cos(_t * 1.6)
+	var s := lerpf(0.94, 1.0, rise)
+	# Editor: a steady ring marks the prop (dark edge under a light line so it shows on any ground).
+	# In play-test the moving glow behind the gun takes its place.
+	if not _pickup_live:
+		draw_arc(Vector2.ZERO, RING_RADIUS, 0.0, TAU, 40, Color(0, 0, 0, 0.45), 3.5)
+		draw_arc(Vector2.ZERO, RING_RADIUS, 0.0, TAU, 40, Color(1.0, 0.92, 0.55, 0.95), 1.8)
 	# The gun picture stays upright whatever the prop's rotation.
 	Weapons.draw_icon_at(self, loot, Vector2.ZERO, WEAPON_BOX * s, -rotation)
 

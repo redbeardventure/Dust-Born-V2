@@ -112,28 +112,46 @@ func add_bottle() -> void:
 	notice.emit("Picked up a bottle (%d) - %s" % [bottles, where])
 
 
-## The nearest bottle lying within reach on the player's floor, or null.
-func nearest_bottle() -> PropNode:
+## Profile switch "Auto pickup" (kept between play-tests): on = guns and bottles are taken by
+## walking over them, off = only with the Pickup button / E.
+static var auto_pickup := false
+const AUTO_PICKUP_RANGE := 22.0  # px: how close the player walks to a gun for auto pickup
+
+
+func _update_auto_pickup() -> void:
+	if auto_pickup and hp > 0:
+		pick_up_nearest(AUTO_PICKUP_RANGE)
+
+
+## The nearest bottle or weapon prop lying within `reach` px on the player's floor, or null.
+func nearest_pickup(reach: float = BOTTLE_PICKUP_RANGE) -> PropNode:
 	var best: PropNode = null
-	var best_d := BOTTLE_PICKUP_RANGE
-	for n in get_tree().get_nodes_in_group("bottles"):
-		var b := n as PropNode
-		if b == null or b.off_level or b.is_queued_for_deletion() or b.level != MapRenderer.active_level:
-			continue
-		var d := global_position.distance_to(b.global_position)
-		if d <= best_d:
-			best_d = d
-			best = b
+	var best_d := reach
+	for g in ["bottles", "weapon_pickups"]:
+		for n in get_tree().get_nodes_in_group(g):
+			var b := n as PropNode
+			if b == null or b.off_level or b.is_queued_for_deletion() or b.level != MapRenderer.active_level:
+				continue
+			var d := global_position.distance_to(b.global_position)
+			if d <= best_d:
+				best_d = d
+				best = b
 	return best
 
 
-## Picks up the nearest bottle in reach (E). Returns false when there is none.
-func pick_up_bottle() -> bool:
+## Picks up the nearest bottle or gun in reach (Pickup button / E). Returns false when there is none.
+func pick_up_nearest(reach: float = BOTTLE_PICKUP_RANGE) -> bool:
 	if hp <= 0:
 		return false
-	var b := nearest_bottle()
+	var b := nearest_pickup(reach)
 	if b == null:
 		return false
+	if b.is_in_group("weapon_pickups"):
+		var key := b.loot
+		b.remove_from_group("weapon_pickups")
+		b.queue_free()
+		pick_up_weapon(key)
+		return true
 	b.remove_from_group("bottles")
 	b.queue_free()
 	add_bottle()
@@ -535,6 +553,7 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 	_update_prints(delta, moved)
 	_update_cape(delta, moved)
+	_update_auto_pickup()
 	if not _path.is_empty():
 		# Give up if blocked (no progress for half a second).
 		if position.distance_to(before) < speed * delta * 0.25:
@@ -867,7 +886,7 @@ func quick_item(i: int) -> String:
 	return k if k != "" and k != weapon and has_weapon(k) and Weapons.is_ranged(k) else ""
 
 
-## Which quick slot (0 or 1) holds `key`, or -1.
+## Which quick slot (0 or 1) holds `key` first, or -1. (The same item can fill both quick slots.)
 func quick_slot_of(key: String) -> int:
 	for i in quick_slots.size():
 		if quick_item(i) == key:
@@ -895,10 +914,7 @@ func assign_quick(slot: int, key: String) -> bool:
 		set_weapon(old if old != "" else "none")
 		quick_slots[i] = key
 		return true
-	var other := 1 - i
-	if quick_slots[other] == key:
-		quick_slots[other] = quick_slots[i]  # the two quick slots swap
-	quick_slots[i] = key
+	quick_slots[i] = key  # the same item may sit in both quick slots
 	return true
 
 

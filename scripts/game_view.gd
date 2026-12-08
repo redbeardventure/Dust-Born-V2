@@ -76,6 +76,7 @@ var _hand_popup: CanvasLayer  # the opened hand, while it is up
 var ammo_icons: Control
 const AMMO_SCALE := 3.0  # how much bigger the ammo graphic is drawn than its 22 px design
 const PROFILE_SIZE := 80.0  # profile picture button in the top-left corner
+const PROFILE_TEX := preload("res://assets/profile1.png")  # picture shown on that button
 const HUD_X := 12.0 + PROFILE_SIZE + 8.0  # health, ammo and info lines start right of the profile picture
 var door_buttons := {}  # "Open" / "Kick" / "Close" -> Button
 var _msg_time := 0.0
@@ -116,7 +117,6 @@ func _process(delta: float) -> void:
 	if untarget_btn != null:
 		untarget_btn.disabled = not (is_instance_valid(player.target) or is_instance_valid(player.interact))
 	if weapon_icon != null:
-		weapon_icon.queue_redraw()  # follows the equipped weapon
 		weapon_btn.tooltip_text = "Inventory (I)\nEquipped: %s" % Weapons.tooltip(Player.weapon)
 	if shoot_icon != null:
 		shoot_icon.queue_redraw()
@@ -124,9 +124,10 @@ func _process(delta: float) -> void:
 		var qb: Button = quick_btns[i]
 		var qk: String = player.quick_item(i)
 		qb.disabled = qk != "" and not player.quick_can_use(qk)
+		qb.mouse_filter = Control.MOUSE_FILTER_IGNORE if qk == "" else Control.MOUSE_FILTER_STOP
 		(quick_icons[i] as Control).queue_redraw()
 		if qk == "":
-			qb.tooltip_text = "Quick slot %d (empty): open the inventory to put an item here" % (i + 2)
+			qb.tooltip_text = ""
 		elif not Weapons.is_ranged(qk) or Weapons.RANGED[qk]["shot"] != "thrown":
 			qb.tooltip_text = "Quick slot %d: swap to the %s (key %d)" % [i + 2, Weapons.label(qk), i + 2]
 		else:
@@ -295,7 +296,7 @@ func _update_door_buttons(door: OpeningNode) -> void:
 	eat_btn.visible = player.food > 0
 	eat_btn.text = "Eat\nx%d" % player.food
 	eat_btn.disabled = player.hp >= Player.MAX_HP or (player.turn_mode and not player.my_turn)
-	door_buttons["Pickup"].visible = player.hp > 0 and player.nearest_bottle() != null
+	door_buttons["Pickup"].visible = player.hp > 0 and player.nearest_pickup() != null
 
 
 ## The chest, crate or barrel the Open button acts on: the targeted one if the player is next to
@@ -607,7 +608,9 @@ func _ready() -> void:
 	add_child(combat)
 	combat.message.connect(_flash_message)
 	player.notice.connect(_flash_message)
-	player.weapon_picked.connect(_show_new_weapon)
+	player.weapon_picked.connect(func(key: String) -> void:
+		if Weapons.is_ranged(key):
+			_flash_message("Picked up: %s" % Weapons.label(key)))
 	combat.changed.connect(_refresh_combat_panel)
 	_build_combat_panel(layer)
 	_build_combat_cards(layer)
@@ -677,7 +680,7 @@ func _build_weapon_bar(layer: CanvasLayer) -> void:
 	weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	weapon_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	weapon_icon.draw.connect(func() -> void:
-		Weapons.draw_icon_at(weapon_icon, Player.weapon, weapon_icon.size * 0.5 - Vector2(0, 6), 62.0)
+		_draw_satchel(weapon_icon, weapon_icon.size * 0.5 - Vector2(0, 6), 62.0)
 		var f := ThemeDB.fallback_font
 		weapon_icon.draw_string(f, Vector2(0, weapon_icon.size.y - 6), "Inventory", HORIZONTAL_ALIGNMENT_CENTER, weapon_icon.size.x, 13, Color(1, 1, 1, 0.9)))
 	weapon_btn.add_child(weapon_icon)
@@ -803,14 +806,56 @@ func _open_inventory() -> void:
 	get_tree().paused = true
 
 
+## A leather satchel (tan flap, rust body, two buckled straps, metal handle), `w` px wide,
+## drawn centred on `c`. Used as the Inventory button picture.
+func _draw_satchel(ci: Control, c: Vector2, w: float) -> void:
+	var u := w / 62.0
+	var ink := Color(0.12, 0.07, 0.04)
+	var body := Color(0.66, 0.34, 0.2)
+	var body_dark := Color(0.5, 0.24, 0.14)
+	var flap := Color(0.82, 0.62, 0.4)
+	var strap := Color(0.62, 0.27, 0.16)
+	var metal := Color(0.62, 0.64, 0.66)
+	var P := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * u
+	# Shoulder strap loop on the left.
+	ci.draw_polyline(PackedVector2Array([P.call(-27, -6), P.call(-33, 6), P.call(-30, 18), P.call(-24, 20)]), ink, 5.0 * u)
+	ci.draw_polyline(PackedVector2Array([P.call(-27, -6), P.call(-33, 6), P.call(-30, 18), P.call(-24, 20)]), strap, 3.0 * u)
+	# Carry handle.
+	ci.draw_arc(P.call(0, -14), 11.0 * u, PI * 1.08, PI * 1.92, 14, ink, 5.0 * u)
+	ci.draw_arc(P.call(0, -14), 11.0 * u, PI * 1.08, PI * 1.92, 14, metal, 2.6 * u)
+	# Body with the two front pockets.
+	var body_pts := PackedVector2Array([P.call(-28, 2), P.call(28, 2), P.call(29, 22), P.call(24, 25), P.call(-24, 25), P.call(-29, 22)])
+	ci.draw_colored_polygon(body_pts, body)
+	ci.draw_colored_polygon(PackedVector2Array([P.call(-27, 12), P.call(-4, 12), P.call(-4, 25), P.call(-24, 25), P.call(-28, 22)]), body_dark)
+	ci.draw_colored_polygon(PackedVector2Array([P.call(4, 12), P.call(27, 12), P.call(29, 22), P.call(24, 25), P.call(4, 25)]), body_dark)
+	ci.draw_polyline(PackedVector2Array([P.call(-28, 2), P.call(-29, 22), P.call(-24, 25), P.call(24, 25), P.call(29, 22), P.call(28, 2)]), ink, 1.8 * u)
+	# Flap.
+	var flap_pts := PackedVector2Array([P.call(-30, -10), P.call(26, -14), P.call(30, -6), P.call(28, 10), P.call(-26, 14), P.call(-31, 4)])
+	ci.draw_colored_polygon(flap_pts, flap)
+	ci.draw_colored_polygon(PackedVector2Array([P.call(-10, 0), P.call(28, -4), P.call(28, 10), P.call(-26, 14), P.call(-31, 4)]), Color(0.74, 0.5, 0.3, 0.55))
+	flap_pts.append(flap_pts[0])
+	ci.draw_polyline(flap_pts, ink, 1.8 * u)
+	# Straps over the flap, each with a buckle.
+	for sx in [-15.0, 17.0]:
+		var sp := PackedVector2Array([P.call(sx - 4, -12), P.call(sx + 4, -13), P.call(sx + 4, 22), P.call(sx - 4, 23)])
+		ci.draw_colored_polygon(sp, strap)
+		sp.append(sp[0])
+		ci.draw_polyline(sp, ink, 1.4 * u)
+		var b := Rect2(P.call(sx - 6, 10), Vector2(12, 8) * u)
+		ci.draw_rect(b, metal, false, 2.2 * u)
+		ci.draw_rect(Rect2(P.call(sx - 3, 12), Vector2(6, 3) * u), ink, false, 1.0 * u)
+	# Clasp stud on the flap.
+	ci.draw_circle(P.call(2, -4), 3.0 * u, metal)
+	ci.draw_arc(P.call(2, -4), 3.0 * u, 0.0, TAU, 12, ink, 1.2 * u)
+
+
 ## A quick slot button (or its 2 / 3 key): throws the slot's item at the target (else straight
-## ahead), or swaps a gun into the main slot. An empty slot opens the inventory to fill it.
+## ahead), or swaps a gun into the main slot. An empty slot does nothing.
 func _on_quick_pressed(i: int) -> void:
 	if _game_over or get_tree().paused:
 		return
 	if player.quick_item(i) == "":
-		_open_inventory()
-		return
+		return  # empty slots do nothing
 	var aim: Vector2 = player.target.global_position if is_instance_valid(player.target) else player.global_position + player.facing * 100.0
 	player.quick_use(i, aim)
 
@@ -1244,8 +1289,8 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 			b.pressed.connect(func() -> void: player.eat())
 			b.tooltip_text = "Eat food: heal 25 HP"
 		elif d[0] == "Pickup":
-			b.pressed.connect(func() -> void: player.pick_up_bottle())
-			b.tooltip_text = "Pick up the bottle"
+			b.pressed.connect(func() -> void: player.pick_up_nearest())
+			b.tooltip_text = "Pick up the bottle or weapon"
 		else:
 			b.pressed.connect(_use_door.bind(d[1], d[2]))
 		b.visible = false  # shown by _update_door_buttons() when a matching door is near (Eat: when carrying food)
@@ -1563,13 +1608,17 @@ func _build_hat_picker(layer: CanvasLayer) -> void:
 	profile.focus_mode = Control.FOCUS_NONE  # keep arrow keys for walking
 	profile.tooltip_text = "Profile: change hat / hair"
 	layer.add_child(profile)
-	var portrait := Control.new()
+	# The supplied picture, scaled to fit inside the button with its proportions kept.
+	var portrait := TextureRect.new()
+	portrait.texture = PROFILE_TEX
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	portrait.clip_contents = true
-	portrait.draw.connect(func() -> void:
-		portrait.draw_rect(Rect2(Vector2(4, 4), portrait.size - Vector2(8, 8)), Color(0.42, 0.33, 0.22))  # dusty ground
-		Player.draw_portrait(portrait, portrait.size * 0.5 + Vector2(0, 4), 2.4))
+	portrait.offset_left = 4
+	portrait.offset_top = 4
+	portrait.offset_right = -4
+	portrait.offset_bottom = -4
 	profile.add_child(portrait)
 
 	var panel := PanelContainer.new()
@@ -1637,6 +1686,14 @@ func _build_hat_picker(layer: CanvasLayer) -> void:
 		if not on and combat != null and combat.active:
 			combat.end_combat("Turn-based combat off"))
 	box.add_child(turn_switch)
+	# Auto pickup: on = guns and bottles are taken by walking over them; off = Pickup button / E only.
+	var pickup_switch := CheckButton.new()
+	pickup_switch.text = "Auto pickup"
+	pickup_switch.focus_mode = Control.FOCUS_NONE
+	pickup_switch.button_pressed = Player.auto_pickup
+	pickup_switch.tooltip_text = "On: walk over a weapon or bottle to pick it up. Off: use the Pickup button (or E)."
+	pickup_switch.toggled.connect(func(on: bool) -> void: Player.auto_pickup = on)
+	box.add_child(pickup_switch)
 	var close := Button.new()
 	close.text = "Close"
 	close.focus_mode = Control.FOCUS_NONE
@@ -1723,7 +1780,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3:
 				_on_quick_pressed(1)  # quick slot 3
 			KEY_E:
-				if not player.pick_up_bottle():  # a bottle in reach is taken first, else E works a door
+				if not player.pick_up_nearest():  # a bottle or gun in reach is taken first, else E works a door
 					_use_door(false)
 			KEY_K:
 				_use_door(true)

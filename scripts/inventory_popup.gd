@@ -15,7 +15,7 @@ const SLOT_SIZE := Vector2(150, 118)
 
 var player: Player
 var _root: Control
-var _selected := ""
+var _selected_slot := -1  # slot box (0..2) waiting for a weapon, or -1
 var _info_open := false  # a specs card is showing over the inventory: ignore keys
 var _msg := ""
 
@@ -26,7 +26,6 @@ static func show_for(parent: Node, p: Player) -> InventoryPopup:
 	inv.process_mode = Node.PROCESS_MODE_ALWAYS  # clickable while the game is paused
 	inv.player = p
 	parent.add_child(inv)
-	inv._selected = Player.weapon
 	inv._build()
 	return inv
 
@@ -53,12 +52,15 @@ func _items() -> Array:
 	return out
 
 
-## 1, 2 or 3 when `key` is in that slot, else 0.
-func _slot_number(key: String) -> int:
+## Every slot number (1, 2, 3) that holds `key`.
+func _slot_numbers(key: String) -> Array:
+	var out: Array = []
 	if key == Player.weapon:
-		return 1
-	var q := player.quick_slot_of(key)
-	return q + 2 if q >= 0 else 0
+		out.append(1)
+	for i in 2:
+		if player.quick_item(i) == key:
+			out.append(i + 2)
+	return out
 
 
 func _build() -> void:
@@ -106,7 +108,7 @@ func _build() -> void:
 	page.add_child(slots)
 	for s in 3:
 		slots.add_child(_build_slot(s))
-	var legend := _label("Slot 1 is the Shoot button. Slots 2 and 3 sit beside it: a thrown item (bottle, dynamite) is thrown at once; a gun swaps into slot 1.", 12, DIM)
+	var legend := _label("Click a slot, then click a weapon below to put it there. Slot 1 is the Shoot button. Slots 2 and 3 sit beside it (the same weapon can fill both): a thrown item (bottle, dynamite) is thrown at once; a gun swaps into slot 1.", 12, DIM)
 	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(legend)
 	page.add_child(_rule())
@@ -125,15 +127,10 @@ func _build() -> void:
 	var info := HBoxContainer.new()
 	info.add_theme_constant_override("separation", 10)
 	page.add_child(info)
-	var desc := _label(Weapons.tooltip(_selected) if _selected != "" else "Select an item", 14, Color.WHITE)
+	var hint := "Choose a weapon to put in slot %d." % (_selected_slot + 1) if _selected_slot >= 0 else "Select a slot above to change what is in it. The blue + opens a weapon's upgrade tree."
+	var desc := _label(hint, 14, ACCENT if _selected_slot >= 0 else Color.WHITE)
 	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_child(desc)
-	var can_put := _selected != "" and (player.has_weapon(_selected) or _selected == "none")
-	info.add_child(_action_button("Equip (slot 1)", can_put, func() -> void: _assign(0)))
-	var can_quick := can_put and _selected != "none"
-	info.add_child(_action_button("Quick slot 2", can_quick, func() -> void: _assign(1)))
-	info.add_child(_action_button("Quick slot 3", can_quick, func() -> void: _assign(2)))
-	info.add_child(_action_button("Specs", _selected != "" and Weapons.is_ranged(_selected) and player.has_weapon(_selected), _open_specs))
 	var msg := _label(_msg, 12, Color(1.0, 0.55, 0.45))
 	page.add_child(msg)
 	page.add_child(_rule())
@@ -163,11 +160,14 @@ func _build_slot(s: int) -> Control:
 	var b := Button.new()
 	b.custom_minimum_size = SLOT_SIZE
 	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = "Put the selected item here" if key == "" or s > 0 else "Equipped weapon"
-	b.add_theme_stylebox_override("normal", _box_style(false, key != ""))
+	b.tooltip_text = "Select this slot, then pick a weapon below"
+	b.add_theme_stylebox_override("normal", _box_style(s == _selected_slot, key != ""))
 	b.add_theme_stylebox_override("hover", _box_style(true, key != ""))
 	b.add_theme_stylebox_override("pressed", _box_style(true, key != ""))
-	b.pressed.connect(func() -> void: _assign(s))
+	b.pressed.connect(func() -> void:
+		_selected_slot = -1 if _selected_slot == s else s
+		_msg = ""
+		_build())
 	col.add_child(b)
 	var ic := Control.new()
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -198,26 +198,53 @@ func _build_item(key: String) -> Control:
 	var b := Button.new()
 	b.custom_minimum_size = ITEM_SIZE
 	b.focus_mode = Control.FOCUS_NONE
-	var sel := key == _selected
-	b.add_theme_stylebox_override("normal", _box_style(sel, true))
-	b.add_theme_stylebox_override("hover", _box_style(true, true))
-	b.add_theme_stylebox_override("pressed", _box_style(true, true))
-	b.pressed.connect(func() -> void:
-		_selected = key
-		_msg = ""
-		_build())
+	# Tiles are only clickable while a slot is selected: a click puts the weapon in that slot.
+	var pickable := _selected_slot >= 0
+	b.add_theme_stylebox_override("normal", _box_style(false, true))
+	b.add_theme_stylebox_override("hover", _box_style(pickable, true))
+	b.add_theme_stylebox_override("pressed", _box_style(pickable, true))
+	b.add_theme_stylebox_override("disabled", _box_style(false, true))
+	if pickable:
+		b.pressed.connect(func() -> void: _assign(_selected_slot, key))
+	else:
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the + button on it still works
 	var ic := Control.new()
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var slot_no := _slot_number(key)
+	var slot_nos := _slot_numbers(key)
 	ic.draw.connect(func() -> void:
 		var f := ThemeDB.fallback_font
 		Weapons.draw_icon_at(ic, key, Vector2(ic.size.x * 0.5, ic.size.y * 0.42), 48.0)
 		ic.draw_string(f, Vector2(0, ic.size.y - 8), _name_of(key), HORIZONTAL_ALIGNMENT_CENTER, ic.size.x, 13, Color.WHITE)
-		if slot_no > 0:
-			ic.draw_circle(Vector2(14, 14), 10.0, ACCENT)
-			ic.draw_string(f, Vector2(9, 19), str(slot_no), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.1, 0.08, 0.05)))
+		for n in slot_nos.size():
+			var c := Vector2(14 + 24 * n, 14)
+			ic.draw_circle(c, 10.0, ACCENT)
+			ic.draw_string(f, c + Vector2(-5, 5), str(slot_nos[n]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.1, 0.08, 0.05)))
 	b.add_child(ic)
+	# Blue "+" in the top-right corner: opens this weapon's upgrade tree.
+	if Weapons.is_ranged(key):
+		var up := Button.new()
+		up.text = "+"
+		up.focus_mode = Control.FOCUS_NONE
+		up.tooltip_text = "Upgrade %s" % Weapons.label(key)
+		up.add_theme_font_size_override("font_size", 18)
+		up.add_theme_color_override("font_color", Color.WHITE)
+		up.add_theme_color_override("font_hover_color", Color.WHITE)
+		up.add_theme_color_override("font_pressed_color", Color.WHITE)
+		for st in ["normal", "hover", "pressed"]:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = {"normal": Color(0.2, 0.5, 0.95), "hover": Color(0.35, 0.65, 1.0), "pressed": Color(0.12, 0.38, 0.8)}[st]
+			sb.set_corner_radius_all(13)
+			sb.content_margin_left = 0
+			sb.content_margin_right = 0
+			up.add_theme_stylebox_override(st, sb)
+		up.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		up.offset_left = -32
+		up.offset_right = -6
+		up.offset_top = 6
+		up.offset_bottom = 32
+		up.pressed.connect(func() -> void: _open_tree_for(key))
+		b.add_child(up)
 	return b
 
 
@@ -229,21 +256,31 @@ func _name_of(key: String) -> String:
 	return Weapons.label(key)
 
 
-## Puts the selected item in slot `s` (0 = equip).
-func _assign(s: int) -> void:
+## Puts `key` in slot `s` (0 = equip) and un-selects the slot when it worked.
+func _assign(s: int, key: String) -> void:
 	_msg = ""
-	if _selected == "":
-		_msg = "Select an item first."
-	elif not player.assign_quick(s, _selected):
+	if player.assign_quick(s, key):
+		_selected_slot = -1
+	else:
 		_msg = "That item can't go in slot %d." % (s + 1)
 	_build()
 
 
-func _open_specs() -> void:
-	if not Weapons.is_ranged(_selected):
+## The blue "+" on a weapon tile: its upgrade tree opens straight over the inventory.
+func _open_tree_for(key: String) -> void:
+	if not Weapons.is_ranged(key):
+		return
+	_info_open = true  # ignore Esc / I while the tree is up
+	WeaponTreeScreen.show_for(self, key).closed.connect(func() -> void:
+		_info_open = false
+		_build())  # XP changed
+
+
+func _open_specs_for(key: String) -> void:
+	if not Weapons.is_ranged(key):
 		return
 	_info_open = true  # the specs card sits over the inventory; the game stays paused
-	NewWeaponPopup.show_for(self, _selected, true).closed.connect(func() -> void:
+	NewWeaponPopup.show_for(self, key, true).closed.connect(func() -> void:
 		_info_open = false)
 
 
