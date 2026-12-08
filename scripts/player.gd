@@ -168,7 +168,7 @@ const FAN_INTERVAL := 0.09  # seconds between the rounds of a fanned volley
 func mag(key: String) -> int:
 	if not Weapons.is_ranged(key):
 		return 0
-	return Weapons.mag_size(key) + int(mag_cards.get(key, 0)) * HandCards.SHOTGUN_MAG_STEP
+	return Weapons.mag_size(key) + int(mag_cards.get(key, 0)) * HandCards.SHOTGUN_MAG_STEP + WeaponUpgrades.mag_bonus(upgrades, key)
 
 
 ## Damage multiplier from Upgrade Revolver cards (used by Projectile.fire).
@@ -460,6 +460,12 @@ func _physics_process(delta: float) -> void:
 		if facing.dot(want) < -0.99:
 			facing = facing.rotated(0.2)  # slerp has no defined path for an exact reversal
 		facing = facing.slerp(want, minf(1.0, TURN_RATE * delta)).normalized()
+		queue_redraw()
+	if _bullet_push != Vector2.ZERO:
+		var pushed_from := position
+		move_and_collide(_bullet_push * delta)  # stops at walls; separate from walking so steps and turn movement ignore it
+		_keep_out_of_water(pushed_from)
+		_bullet_push = _bullet_push.move_toward(Vector2.ZERO, PUSH_DECAY * delta)
 		queue_redraw()
 	var before := position
 	move_and_slide()
@@ -819,7 +825,7 @@ func reload() -> void:
 		_reload_total = float(Weapons.RANGED[weapon]["reload"]) * WeaponUpgrades.reload_mul(upgrades, weapon) * float(missing) / float(mag(weapon))
 		_reload_left = _reload_total
 	# Throw out one spent casing per round being reloaded, from the gun (part way along it).
-	if weapon != "flintlock":  # a flintlock has no brass: its wad leaves with the shot
+	if weapon != "flintlock" and weapon != "dynamite":  # no brass: a flintlock's wad leaves with the shot, dynamite is thrown whole
 		_eject_casings(spent)
 
 
@@ -1041,6 +1047,9 @@ func _kick_amount() -> float:
 func _release_shot(target: Vector2, dir: Vector2) -> void:
 	if dir.length() < 0.5:
 		return
+	if weapon == "dynamite":
+		_throw_dynamite(target)
+		return
 	if weapon == "shotgun" or weapon == "flintlock":
 		_kick_t = KICK_TIME
 	# Shots leave from the gun's muzzle when the weapon has an in-hand image (Projectile.fire adds 14px
@@ -1067,6 +1076,24 @@ func _release_shot(target: Vector2, dir: Vector2) -> void:
 	var shot_at: NpcNode = self.target as NpcNode if is_instance_valid(self.target) else null  # a shot at an NPC alerts it, even when it misses
 	if shot_at != null:
 		shot_at.alerted = true
+	if ammo() <= 0 and not turn_mode:
+		reload()  # in a turn-based fight reloading takes a later turn's action instead
+	queue_redraw()
+
+
+## Lobs a stick of dynamite toward `target` (limited to the weapon's range); it explodes where it lands.
+func _throw_dynamite(target: Vector2) -> void:
+	var w: Dictionary = Weapons.RANGED[weapon]
+	var reach := float(w["range"]) * mod_range_mul() * (AIM_RANGE if aimed else 1.0)
+	var to := global_position + (target - global_position).limit_length(reach)
+	var dmg := roundi(float(w["damage"]) * WeaponUpgrades.damage_mul(upgrades, weapon) * card_damage_mul(weapon) \
+			* (AIM_DAMAGE if aimed else 1.0))
+	aimed = false
+	ThrownDynamite.throw(get_tree().current_scene, global_position + facing * 8.0, to, self, dmg, float(w["radius"]), float(w["speed"]))
+	_alert_shot_at(target)
+	var thrown_at: NpcNode = self.target as NpcNode if is_instance_valid(self.target) else null
+	if thrown_at != null:
+		thrown_at.alerted = true
 	if ammo() <= 0 and not turn_mode:
 		reload()  # in a turn-based fight reloading takes a later turn's action instead
 	queue_redraw()
@@ -1159,11 +1186,17 @@ const VEST_DARK := Color("4a2e18")
 ## Cape: hangs behind the shoulders when standing; when moving it streams out behind and flutters.
 static var cape_enabled := true
 static var cape_color := Color("7a5232")
-const CAPE_REST_LEN := 8.0    # px it hangs behind the shoulders when standing
+## Cape variations, picked in the profile panel (kept between play-tests like head_style).
+enum CapeStyle { CLASSIC, RIPPED, MANTLE, SWALLOWTAIL }
+const CAPE_STYLE_NAMES := ["Classic", "Ripped", "Short mantle", "Swallowtail"]
+static var cape_style: int = CapeStyle.RIPPED
+const CAPE_REST_LEN := 2.0    # px it hangs behind the shoulders when standing (mostly hidden behind the body)
 const CAPE_FLY_LEN := 24.0    # px it streams out at full walking speed
 const CAPE_RUN_LEN := 34.0    # px it streams out at full running speed
 const CAPE_RUN_SPEED := 1.7   # running speed as a multiple of SPEED (the Shift / combat run multiplier)
 const CAPE_SEGMENTS := 7
+const CAPE_COLLAR_STEPS := 8  # points along the curved top edge
+const CAPE_COLLAR_BOW := 7.0  # px the middle of the top edge curves toward the front, round the neck
 var _cape_dir := Vector2.LEFT  # the way the cape trails (lags behind the movement direction)
 var _cape_speed := 0.0  # actual speed as a multiple of walking SPEED (0 = still, 1 = walking, 1.7 = running); eased
 
@@ -1193,6 +1226,23 @@ func _draw_cape() -> void:
 	var length := lerpf(CAPE_REST_LEN, CAPE_FLY_LEN, fly) + (CAPE_RUN_LEN - CAPE_FLY_LEN) * run
 	var flutter := 16.0 * (1.0 + 0.5 * run)  # ripples faster when running
 	var half_top := SHOULDER_W * 0.8
+	var col := cape_color
+	# Per style: length / width scale, hem tongues (centre, half-width as a fraction of the cape's
+	# half-width, length in px) and whether the sides and body are torn.
+	var tongues: Array[Vector3] = []
+	var torn := false
+	match cape_style:
+		CapeStyle.RIPPED:
+			torn = true
+			col = cape_color.lerp(Color("4a4034"), 0.3)  # sun-bleached and dirty
+			length *= 1.1
+			tongues = [Vector3(-0.75, 0.28, 6.0), Vector3(-0.25, 0.22, 2.0), Vector3(0.2, 0.3, 8.0), Vector3(0.7, 0.28, 3.5)]
+		CapeStyle.MANTLE:
+			length *= 0.6
+		CapeStyle.SWALLOWTAIL:
+			length *= 0.85
+			tongues = [Vector3(-0.5, 0.5, 11.0), Vector3(0.5, 0.5, 11.0)]
+			col = cape_color.darkened(0.12)
 	var anchor := -fwd * (TORSO_D - 1.0)  # across the back of the shoulders
 	var across := fwd.orthogonal()
 	if across.dot(side) < 0.0:
@@ -1207,21 +1257,70 @@ func _draw_cape() -> void:
 		var c := anchor + _cape_dir * length * t + side * wave
 		# The edge across the shoulders stays square to the body; farther down it follows the trail.
 		var span := across.lerp(side, t).normalized()
-		left.append(c + span * half)
-		right.append(c - span * half)
+		var half_l := half
+		var half_r := half
+		if torn and i > 0:
+			# Ragged sides: fixed bites out of each edge, deeper toward the hem.
+			half_l *= 1.0 - t * 0.28 * absf(sin(float(i) * 2.3 + 0.7))
+			half_r *= 1.0 - t * 0.28 * absf(sin(float(i) * 1.7 + 2.1))
+		left.append(c + span * half_l)
+		right.append(c - span * half_r)
 		mid.append(c)
+	# Collar: the top edge wraps round the neck instead of running straight across the back. It
+	# bows toward the front (under the body), so it curves round the neck.
+	var collar := PackedVector2Array()
+	for k in CAPE_COLLAR_STEPS + 1:
+		var u := float(k) / float(CAPE_COLLAR_STEPS)
+		collar.append(right[0].lerp(left[0], u) + fwd * sin(u * PI) * CAPE_COLLAR_BOW)
+	draw_colored_polygon(PackedVector2Array(collar + PackedVector2Array([left[1], right[1]])), col)
 	# Filled one quad per segment (a single polygon breaks when the strip folds over itself), each
 	# edged in its own colour so neighbouring quads leave no seam.
 	for i in CAPE_SEGMENTS:
 		var quad := PackedVector2Array([left[i], left[i + 1], right[i + 1], right[i]])
-		draw_colored_polygon(quad, cape_color)
-		draw_polyline(PackedVector2Array([left[i], left[i + 1], right[i + 1], right[i], left[i]]), cape_color, 1.5)
-	draw_polyline(mid, cape_color.darkened(0.15), 1.5)  # centre fold
-	var outline := PackedVector2Array(left)
-	for i in range(right.size() - 1, -1, -1):
-		outline.append(right[i])
-	outline.append(left[0])
-	draw_polyline(outline, OUTLINE, 1.2)
+		draw_colored_polygon(quad, col)
+		draw_polyline(PackedVector2Array([left[i], left[i + 1], right[i + 1], right[i], left[i]]), col, 1.5)
+	draw_polyline(mid, col.darkened(0.15), 1.5)  # centre fold
+	# Outline: both sides and the shoulder edge. The hem is outlined further down, only where no
+	# tongue joins it, so the border never cuts the cape off from its rips / tails.
+	draw_polyline(left, OUTLINE, 1.2)
+	draw_polyline(right, OUTLINE, 1.2)
+	draw_polyline(collar, OUTLINE, 1.2)
+	# Hem tongues (torn strips or swallowtails), hanging off the end edge.
+	var n := CAPE_SEGMENTS
+	var tail_dir := (mid[n] - mid[n - 1]).normalized()
+	var end_half := (left[n] - right[n]) * 0.5
+	var covered: Array[Vector2] = []  # hem spans (x range, -1 = right corner .. 1 = left corner) a tongue joins
+	for tg: Vector3 in tongues:
+		var base_c := mid[n] + end_half * tg.x
+		var a := base_c + end_half * tg.y
+		var b := base_c - end_half * tg.y
+		var tip := base_c + tail_dir * tg.z * lerpf(0.2, 1.0, fly) + side * sin(t_now * flutter * 0.8 + tg.x * 4.0) * (0.6 + 2.0 * fly)
+		var into := -tail_dir * 1.5  # the fill reaches back into the cape so no seam shows
+		draw_colored_polygon(PackedVector2Array([a + into, a, tip, b, b + into]), col)
+		draw_polyline(PackedVector2Array([a, tip, b]), OUTLINE, 1.0)
+		covered.append(Vector2(tg.x - tg.y, tg.x + tg.y))
+	covered.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x < q.x)
+	# Hem point at x (-1 / 1 are the real corners, so the hem meets the side outlines exactly).
+	var hem_at := func(x: float) -> Vector2:
+		if x <= -1.0:
+			return right[n]
+		if x >= 1.0:
+			return left[n]
+		return mid[n] + end_half * x
+	var cursor := -1.0
+	for span_x: Vector2 in covered:
+		if span_x.x > cursor:
+			draw_line(hem_at.call(cursor), hem_at.call(span_x.x), OUTLINE, 1.2)
+		cursor = maxf(cursor, span_x.y)
+	if cursor < 1.0:
+		draw_line(hem_at.call(cursor), hem_at.call(1.0), OUTLINE, 1.2)
+	if torn:
+		# Holes worn through the cloth and a couple of tear lines.
+		var hole := Color(0.0, 0.0, 0.0, 0.45)
+		draw_circle(mid[3] + (left[3] - mid[3]) * 0.35, 1.6, hole)
+		draw_circle(mid[5] + (right[5] - mid[5]) * 0.4, 1.3, hole)
+		draw_line(mid[2] + (left[2] - mid[2]) * 0.2, mid[4] + (left[4] - mid[4]) * 0.5, col.darkened(0.45), 1.0)
+		draw_line(mid[4] + (right[4] - mid[4]) * 0.1, mid[6] + (right[6] - mid[6]) * 0.6, col.darkened(0.45), 1.0)
 	# Clasp at the throat.
 	draw_circle(anchor + fwd * 0.5, 2.0, Color("d9b34a"))
 const SKIN := Color("e8c9a0")
@@ -1489,7 +1588,7 @@ func play_card(kind: String) -> bool:
 			# Quick reload: refill without using the turn's action.
 			var spent := _casings_left_to_eject(mag(weapon) - ammo())
 			_ammo[weapon] = mag(weapon)
-			if weapon != "flintlock":
+			if weapon != "flintlock" and weapon != "dynamite":
 				ShellCasings.spawn(get_tree().current_scene, global_position + facing * 12.0, facing, spent,
 						"shell" if weapon == "shotgun" else "brass")
 	card_played = true
@@ -2241,6 +2340,8 @@ func _update_auto_target() -> void:
 		if npc == null or not is_instance_valid(npc) or npc.is_queued_for_deletion() or bool(npc.get("off_level")) \
 				or int(npc.get("hp")) <= 0 or npc.get("disposition") != "hostile" or _auto_skip.has(npc):
 			continue
+		if bool(npc.get("unseen")) or not npc.visible:
+			continue  # hidden: out of the player's view
 		if rend != null and rend.is_unexplored_building(npc.global_position):
 			continue  # inside a building that hasn't been opened or looked into yet
 		if MapRenderer.floor_blocks(self, npc):
@@ -2309,6 +2410,20 @@ func _draw_reticle() -> void:
 	for k in 4:
 		var d := Vector2.RIGHT.rotated(k * PI * 0.5 + t * 0.8)
 		_reticle.draw_line(d * (r - 4.0), d * (r + 5.0), col, 2.0)
+
+
+## Projectile look chosen on the weapon screen (a ProjectileFx style id; "" = normal bullet). Static so it
+## is kept between play-tests. Debug for now: every style is selectable.
+static var projectile_fx := ""
+const PUSH_SPEED := 120.0   # px/s a bullet shoves the player at first (about 12 px in all)
+const PUSH_DECAY := 600.0   # px/s^2 the shove slows by
+var _bullet_push := Vector2.ZERO
+
+
+## A bullet hit: shove the player a little along the shot's direction (see Projectile).
+func knockback(dir: Vector2) -> void:
+	if hp > 0 and dir != Vector2.ZERO:
+		_bullet_push = dir.normalized() * PUSH_SPEED
 
 
 func take_damage(amount: int, from: Node) -> void:
@@ -2462,7 +2577,7 @@ const REV_SCALE := 0.65
 const REV_REACH := 11.0
 const REV_SIDE := 6.0
 const REV_HOLSTER_SIDE := 13.0   # holstered: this far to the player's right
-const REV_HOLSTER_REACH := 0.0   # holstered: this far forward (negative = back)
+const REV_HOLSTER_REACH := -5.0  # holstered: this far forward (negative = back)
 const REV_MOVE_TIME := 0.3       # seconds to slide between the holster and the hand
 var _revolver: AnimatedSprite2D
 var _rev_state := ""

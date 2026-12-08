@@ -18,6 +18,8 @@ var shooter: Node = null
 var shooter_level := -1  # level the shooter stood on when firing (-1 = unknown)
 var origin := Vector2.ZERO  # where the shot was fired from
 var mod_ids: Array = []  # weapon mods fitted when this was fired (see weapon_mods.gd)
+var fx := ""  # ProjectileFx style id ("" = the normal glowing bullet)
+const FX_RADIUS := 5.0
 
 const WEED_RADIUS := 18.0  # doubled from 9
 
@@ -61,6 +63,8 @@ static func fire(parent: Node, weapon: String, from: Vector2, dir: Vector2, by: 
 			var p := Projectile.new()
 			p.kind = "tumbleweed" if weed else w["shot"]
 			p.mod_ids = mod_ids
+			if by is Player and not weed:
+				p.fx = Player.projectile_fx  # chosen on the weapon screen
 			# Pellets also vary a little in speed so the pattern spreads out along its path.
 			var v := speed * (randf_range(0.9, 1.1) if p.kind == "pellet" else 1.0)
 			p.velocity = dir.normalized().rotated(fan + randf_range(-spread, spread)) * v
@@ -121,11 +125,17 @@ func _physics_process(delta: float) -> void:
 		if "last_hit_dir" in best:
 			best.set("last_hit_dir", velocity.normalized())  # lets a killed NPC fall the way the shot was going
 		best.call("take_damage", damage, shooter if is_instance_valid(shooter) else null)
+		if fx != "":
+			ProjectileFx.burst(get_parent(), Geometry2D.get_closest_point_to_segment(best.global_position, a, end), fx)
+		if best.has_method("knockback"):
+			best.call("knockback", velocity.normalized())  # a small shove back
 		if not mod_ids.is_empty():
 			WeaponMods.on_hit(best, shooter, damage, mod_ids)  # fire / ice
 		queue_free()
 		return
 	if not wall.is_empty():
+		if fx != "":
+			ProjectileFx.burst(get_parent(), end, fx)
 		# Breakable props (barrels): the collision body is a child of the prop node.
 		var col: Object = wall.get("collider")
 		var owner_node: Node = (col as Node).get_parent() if col is Node else null
@@ -143,6 +153,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if fx != "":
+		queue_redraw()  # the orb animates
 	if kind == "tumbleweed":
 		rotation += (velocity.length() / WEED_RADIUS) * delta * signf(velocity.x if velocity.x != 0.0 else 1.0)  # rolls without slipping
 
@@ -164,7 +176,7 @@ func _ready() -> void:
 		var glow := PointLight2D.new()
 		glow.texture = MapRenderer.light_texture()
 		glow.texture_scale = 0.3
-		glow.color = WeaponMods.tint(Color(1.0, 0.8, 0.45), mod_ids)
+		glow.color = ProjectileFx.glow_color(fx) if fx != "" else WeaponMods.tint(Color(1.0, 0.8, 0.45), mod_ids)
 		glow.energy = 0.9
 		add_child(glow)
 
@@ -173,6 +185,13 @@ func _ready() -> void:
 func _draw() -> void:
 	if kind == "tumbleweed":
 		_draw_tumbleweed()
+		return
+	if fx != "":
+		# Fading trail in the style's colour, then the orb itself.
+		var gc := ProjectileFx.glow_color(fx)
+		draw_polyline_colors(PackedVector2Array([Vector2(-34, 0), Vector2.ZERO]),
+				PackedColorArray([Color(gc.r, gc.g, gc.b, 0.0), Color(gc.r, gc.g, gc.b, 0.5)]), FX_RADIUS * 1.2)
+		ProjectileFx.draw(self, fx, Vector2.ZERO, FX_RADIUS, Time.get_ticks_msec() / 1000.0)
 		return
 	var pellet := kind == "pellet"
 	var tail := 14.0 if pellet else 26.0

@@ -1,6 +1,70 @@
 {
 	"ambient": "907b58",
-	"animals": [],
+	"animals": [
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "orange",
+			"disposition": "hostile",
+			"dmg_max": 8,
+			"dmg_min": 4,
+			"facing": 0.0,
+			"hp": 8,
+			"patrol": [],
+			"pos": [
+				1059.26,
+				1389.21
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 3.0,
+			"color": "orange",
+			"disposition": "hostile",
+			"dmg_max": 3,
+			"dmg_min": 1,
+			"facing": 0.0,
+			"hp": 6,
+			"patrol": [],
+			"pos": [
+				1248.26,
+				1378.85
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "rat",
+			"speed": 4,
+			"stay": false,
+			"xp": 2
+		},
+		{
+			"actions": 1,
+			"aggro": 3.0,
+			"color": "orange",
+			"disposition": "hostile",
+			"dmg_max": 3,
+			"dmg_min": 1,
+			"facing": 0.0,
+			"hp": 6,
+			"patrol": [],
+			"pos": [
+				1393.25,
+				1296.87
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "rat",
+			"speed": 4,
+			"stay": false,
+			"xp": 2
+		}
+	],
 	"background": "sand",
 	"lights": [
 		{
@@ -34,8 +98,8 @@
 			"name": "NPC",
 			"patrol": [],
 			"pos": [
-				1379.97,
-				1312.1
+				1148.69,
+				1167.98
 			],
 			"weapon": "none"
 		}
@@ -970,6 +1034,17 @@
 			"scale": 0.65,
 			"seed": 4251309584,
 			"type": "tree"
+		},
+		{
+			"loot": "dynamite",
+			"pos": [
+				739.06,
+				1143.44
+			],
+			"rot": 0.268839448939287,
+			"scale": 1.1,
+			"seed": 4229626127,
+			"type": "weapon"
 		}
 	],
 	"roofs": [

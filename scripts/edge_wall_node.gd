@@ -5,6 +5,7 @@ extends Node2D
 var points := PackedVector2Array()
 var closed := false
 var flip := false
+var blocker := false  # blocks both ways: plain line, no arrows
 
 const PURPLE := Color(0.7, 0.3, 1.0)
 const ARROW_GAP := 48.0
@@ -32,6 +33,8 @@ func _draw() -> void:
 		path.append(path[0])
 	draw_polyline(path, Color(0.1, 0.0, 0.15, 0.6), 5.0)
 	draw_polyline(path, PURPLE, 3.0)
+	if blocker:
+		return
 	for i in path.size() - 1:
 		var a := path[i]
 		var b := path[i + 1]

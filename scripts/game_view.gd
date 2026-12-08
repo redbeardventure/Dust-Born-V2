@@ -83,6 +83,7 @@ func _process(delta: float) -> void:
 	renderer.update_canopy_fade(player.position, delta)
 	renderer.update_roof_fade(player.position, delta)
 	renderer.update_floor_lift(player.position)
+	renderer.update_vision(player)  # NPCs and animals show only while the player can see them
 	for op in get_tree().get_nodes_in_group("openings"):
 		(op as OpeningNode).update_badge(player.global_position, player.level)
 	_update_ammo()
@@ -374,8 +375,25 @@ func _draw_ammo_icons() -> void:
 	var c := ammo_icons
 	# Drawn on a small design grid, then scaled up and centred in the box above the Shoot button.
 	var content_w := 22.0 if w == "pistol" else float(mag) * 15.0 - 3.0 if w == "flintlock" else float(mag) * ((7.0 if w == "shotgun" else 5.0) + 3.0) - 3.0
+	if w == "dynamite":
+		content_w = float(mag) * 13.0 - 3.0
 	var origin := Vector2((c.size.x - content_w * AMMO_SCALE) * 0.5, (c.size.y - 22.0 * AMMO_SCALE) * 0.5)
 	c.draw_set_transform(origin, 0.0, Vector2(AMMO_SCALE, AMMO_SCALE))
+	if w == "dynamite":
+		# Sticks standing in a row: red with a paper band and a fuse; an empty slot is a dark outline.
+		for i in mag:
+			var x := float(i) * 13.0
+			var r := Rect2(x, 5, 10, 16)
+			if i < loaded:
+				c.draw_rect(r, Color("b8321f"))
+				c.draw_rect(Rect2(x, 11, 10, 5), Color("d8c08a"))  # paper band
+				c.draw_line(Vector2(x + 5, 5), Vector2(x + 7, 1), Color("5a4a2a"), 1.5)  # fuse
+				c.draw_circle(Vector2(x + 7, 1), 1.6, Color(1.0, 0.85, 0.35))
+			else:
+				c.draw_rect(r, Color(0.0, 0.0, 0.0, 0.35))
+				c.draw_rect(r, Color(0.6, 0.6, 0.6, 0.5), false, 1.0)
+		c.draw_set_transform_matrix(Transform2D.IDENTITY)
+		return
 	if w == "pistol":
 		# Revolver cylinder seen end-on: one chamber per round.
 		var cen := Vector2(11, 11)
@@ -493,6 +511,7 @@ func _use_door(kick: bool, only: String = "") -> void:
 		if kick and door.is_open:  # (windows don't open, so there is nothing to burst through)
 			# Burst in: step through the doorway to the far side at the same time.
 			player.slide_to(_kick_dest(door))
+			player.draw_weapon()  # bursting in: the gun comes out
 			_ambush_from_kick(door)
 	var reach := door.width + 24.0
 	player.refresh_nav(Rect2(door.position - Vector2(reach, reach), Vector2(reach, reach) * 2.0))
@@ -623,6 +642,7 @@ func _build_weapon_bar(layer: CanvasLayer) -> void:
 	weapon_btn.custom_minimum_size = Vector2(96, 96)
 	weapon_btn.pressed.connect(_open_weapon_wheel)
 	row.add_child(weapon_btn)
+	row.add_child(_build_projectile_button(layer))
 	row.add_child(_top_col)
 	weapon_icon = Control.new()
 	weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -642,6 +662,67 @@ func _build_weapon_bar(layer: CanvasLayer) -> void:
 	var map_left := _minimap.offset_left if _minimap != null and _minimap.offset_left < 0.0 else -222.0
 	panel.offset_right = map_left - 8.0
 	panel.offset_top = 12
+
+
+## Debug: button beside the weapon button showing the chosen projectile look (see ProjectileFx).
+## Clicking it drops down a grid with an animated sample of every style; all are selectable.
+func _build_projectile_button(layer: CanvasLayer) -> Button:
+	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(96, 96)
+	btn.tooltip_text = "Projectile look (debug: all unlocked)"
+	var icon := _projectile_icon(func() -> String: return Player.projectile_fx, 14.0, true)
+	btn.add_child(icon)
+
+	var popup := PopupPanel.new()
+	layer.add_child(popup)
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	popup.add_child(grid)
+	var ids: Array[String] = [""]
+	for s: Dictionary in ProjectileFx.STYLES:
+		ids.append(str(s["id"]))
+	for id in ids:
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(56, 56)
+		b.tooltip_text = ProjectileFx.label(id)
+		b.add_child(_projectile_icon(func() -> String: return id, 9.0, false))
+		b.pressed.connect(func() -> void:
+			Player.projectile_fx = id
+			popup.hide())
+		grid.add_child(b)
+	btn.pressed.connect(func() -> void:
+		popup.popup_on_parent(Rect2i(Vector2i(btn.global_position) + Vector2i(0, int(btn.size.y) + 4), Vector2i.ZERO)))
+	return btn
+
+
+## A control that draws the sample orb of the style `id_of` returns (the plain bullet for "").
+## It redraws on a short timer so the orb animates; `label` also prints a "Projectile" caption.
+func _projectile_icon(id_of: Callable, radius: float, label: bool) -> Control:
+	var icon := Control.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	icon.draw.connect(func() -> void:
+		var id: String = id_of.call()
+		var c := icon.size * 0.5 - Vector2(0, 6 if label else 0)
+		icon.draw_rect(Rect2(c - Vector2(radius, radius) * 1.8, Vector2(radius, radius) * 3.6), Color(0.05, 0.06, 0.1, 0.8))
+		if id == "":
+			icon.draw_circle(c, radius * 0.4, Color(1.0, 0.95, 0.8))  # the plain bullet
+			icon.draw_arc(c, radius * 0.8, 0.0, TAU, 20, Color(1.0, 0.7, 0.25, 0.7), 2.0)
+		else:
+			ProjectileFx.draw(icon, id, c, radius, Time.get_ticks_msec() / 1000.0)
+		if label:
+			icon.draw_string(ThemeDB.fallback_font, Vector2(0, icon.size.y - 6), "Projectile",
+					HORIZONTAL_ALIGNMENT_CENTER, icon.size.x, 11, Color(1, 1, 1, 0.9)))
+	var timer := Timer.new()
+	timer.wait_time = 0.04
+	timer.autostart = true
+	timer.timeout.connect(icon.queue_redraw)
+	icon.add_child(timer)
+	return icon
 
 
 ## A kicked-in door surprises the hostile NPCs inside the building it belongs to (the roof the
@@ -1422,9 +1503,23 @@ func _build_hat_picker(layer: CanvasLayer) -> void:
 	profile.pressed.connect(func() -> void: panel.visible = not panel.visible)
 	var box := VBoxContainer.new()
 	panel.add_child(box)
+	# Hat: a collapsible menu (like the cape one). The header shows the current hat; clicking it
+	# opens / closes the grid of hat previews below it.
+	var hat_head := Button.new()
+	hat_head.focus_mode = Control.FOCUS_NONE
+	hat_head.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hat_head.tooltip_text = "Hat / hair"
+	box.add_child(hat_head)
 	var row := GridContainer.new()
 	row.columns = 6
+	row.visible = false  # collapsed until the header is clicked
 	box.add_child(row)
+	var refresh_hat_head := func() -> void:
+		hat_head.text = "Hat: %s  %s" % [HeadArt.style_name(Player.head_style), "\u25B2" if row.visible else "\u25BC"]
+	refresh_hat_head.call()
+	hat_head.pressed.connect(func() -> void:
+		row.visible = not row.visible
+		refresh_hat_head.call())
 	var group := ButtonGroup.new()
 	for i in HeadArt.count():
 		var b := Button.new()
@@ -1441,8 +1536,20 @@ func _build_hat_picker(layer: CanvasLayer) -> void:
 		b.add_child(icon)
 		b.pressed.connect(func() -> void:
 			player.set_head(i)
-			portrait.queue_redraw())
+			portrait.queue_redraw()
+			refresh_hat_head.call())
 		row.add_child(b)
+	# Cape style: the cape variations (classic, ripped, ...).
+	var cape_pick := OptionButton.new()
+	cape_pick.focus_mode = Control.FOCUS_NONE
+	cape_pick.tooltip_text = "Cape style"
+	for cape_name: String in Player.CAPE_STYLE_NAMES:
+		cape_pick.add_item("Cape: " + cape_name)
+	cape_pick.select(Player.cape_style)
+	cape_pick.item_selected.connect(func(idx: int) -> void:
+		Player.cape_style = idx
+		player.queue_redraw())
+	box.add_child(cape_pick)
 	# Turn Based: on = fights switch to turn-based combat; off = everyone fights in real time.
 	var turn_switch := CheckButton.new()
 	turn_switch.text = "Turn Based"

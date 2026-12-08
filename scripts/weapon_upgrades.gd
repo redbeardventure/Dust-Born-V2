@@ -4,10 +4,12 @@ extends RefCounted
 ## on the Player (`upgrades`: weapon key -> {stat -> level}), so they reset with XP at the start of a game.
 
 const MAX_LEVEL := 5
-const BASE_COST := 10  # XP for level 1; each further level costs another BASE_COST more
+const BOXES := 6      # boxes under each stat; filling them all upgrades the stat by one level
+const BOX_COST := 10  # XP to fill one box
 
 ## stat -> label and the change per level (a multiplier step).
 const STATS := {
+	"mag": {"label": "Magazine", "step": 1.0},         # +1 round per level
 	"damage": {"label": "Damage", "step": 0.10},   # +10% damage per level
 	"reload": {"label": "Reload speed", "step": 0.10},  # -10% reload time per level
 	"delay": {"label": "Shot delay", "step": 0.10},     # -10% time between shots per level
@@ -20,10 +22,32 @@ static func level(upgrades: Dictionary, weapon: String, stat: String) -> int:
 	return int((upgrades.get(weapon, {}) as Dictionary).get(stat, 0))
 
 
-## XP price of the next level of `stat` (0 when already maxed).
-static func cost(upgrades: Dictionary, weapon: String, stat: String) -> int:
+## Boxes filled so far towards the next level of `stat` (0..BOXES-1; all BOXES once maxed).
+static func filled(upgrades: Dictionary, weapon: String, stat: String) -> int:
+	if level(upgrades, weapon, stat) >= MAX_LEVEL:
+		return BOXES
+	return int((upgrades.get(weapon, {}) as Dictionary).get(stat + "_boxes", 0))
+
+
+## Fills the next box of `stat` (the caller pays BOX_COST). The last box upgrades the stat one
+## level and empties the boxes again. Returns false when the stat is already maxed.
+static func fill_box(upgrades: Dictionary, weapon: String, stat: String) -> bool:
 	var lv := level(upgrades, weapon, stat)
-	return 0 if lv >= MAX_LEVEL else BASE_COST * (lv + 1)
+	if lv >= MAX_LEVEL:
+		return false
+	if not upgrades.has(weapon):
+		upgrades[weapon] = {}
+	var n := filled(upgrades, weapon, stat) + 1
+	if n >= BOXES:
+		upgrades[weapon][stat] = lv + 1
+		n = 0
+	upgrades[weapon][stat + "_boxes"] = n
+	return true
+
+
+## Extra magazine rounds from the Magazine upgrade.
+static func mag_bonus(upgrades: Dictionary, weapon: String) -> int:
+	return level(upgrades, weapon, "mag") * int(STATS["mag"]["step"])
 
 
 static func damage_mul(upgrades: Dictionary, weapon: String) -> float:

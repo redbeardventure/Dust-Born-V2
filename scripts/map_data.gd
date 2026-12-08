@@ -14,6 +14,8 @@ extends RefCounted
 ##   openings: [{kind: "door"|"batwing"|"window", pos, rot, width, thick}]   (sit in a wall; the wall is cut open there)
 ##   polygons of type "destination" are the map objective: coins?: int (purse needed to finish),
 ##             bounties?: bool (every bounty must be dead first). Walking into one completes the map.
+##   polygons of a carpet type also carry rot?: float (radians), the angle its pattern is turned,
+##             and fray?: bool (frayed edges, on unless false).
 ##   roofs:    [{type (key of ROOFS), points: PackedVector2Array}]   (drawn above everything)
 ## NOTE: packed arrays are never mutated in place, only replaced, so undo snapshots stay valid.
 
@@ -101,6 +103,17 @@ static var TERRAIN: Dictionary = {
 	"wood_braced": {"label": "Wood: braced beams", "a": Color("3a2818"), "b": Color("523a22"), "freq": 0.05, "outline": Color(0.05, 0.03, 0.02, 0.9), "blocks_scatter": true, "planks": false, "cross": 64, "speckle": 0.02},
 	"dark": {"label": "Dark floor", "a": Color("3a342e"), "b": Color("524a41"), "freq": 0.04, "outline": Color(0.08, 0.07, 0.06, 0.7), "blocks_scatter": true, "planks": false, "speckle": 0.04},
 	"carpet": {"label": "Carpet", "a": Color("2a6f35"), "b": Color("3d9448"), "freq": 0.08, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.0},
+	# Woven rugs. "a"/"b" are the field wool (light and dark), "carpet" holds the pattern: style
+	# ("diamond" = lattice of medallions, "bands" = striped runner), cell = repeat size in px (divides 256),
+	# accent = main pattern colour, trim = fine lines and highlights. Add a new carpet type by copying an entry.
+	"carpet_persian_red": {"label": "Persian red", "a": Color("8f2a14"), "b": Color("c4401c"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "carpet": {"style": "diamond", "cell": 64, "accent": Color("1d2a4a"), "trim": Color("d9b98a")}},
+	"carpet_persian_blue": {"label": "Persian blue", "a": Color("1d2f55"), "b": Color("33508a"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "carpet": {"style": "diamond", "cell": 64, "accent": Color("7a2616"), "trim": Color("d9c9a0")}},
+	"carpet_runner_red": {"label": "Red runner", "a": Color("7a1a1a"), "b": Color("a62a24"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "carpet": {"style": "bands", "cell": 64, "accent": Color("2a1a3a"), "trim": Color("d4a84a")}},
+	"carpet_persian_cream": {"label": "Persian cream", "a": Color("c9b48a"), "b": Color("e0d0a8"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "carpet": {"style": "diamond", "cell": 64, "accent": Color("7a2a1c"), "trim": Color("2a3a5c")}},
+	"carpet_burgundy_gold": {"label": "Burgundy and gold", "a": Color("4a1020"), "b": Color("6e1c30"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "carpet": {"style": "diamond", "cell": 32, "accent": Color("b8902c"), "trim": Color("e6cf8a")}},
+	"carpet_worn_brown": {"label": "Worn brown", "a": Color("4a3524"), "b": Color("6e5238"), "freq": 0.09, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.06, "carpet": {"style": "diamond", "cell": 64, "accent": Color("2c4a3a"), "trim": Color("a08a62")}},
+	"carpet_runner_green": {"label": "Green runner", "a": Color("1f4a34"), "b": Color("2f6a4a"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "carpet": {"style": "bands", "cell": 64, "accent": Color("5a1a1a"), "trim": Color("d9c27a")}},
+	"carpet_runner_blue": {"label": "Blue runner", "a": Color("1d2f55"), "b": Color("2e4a82"), "freq": 0.06, "outline": Color(0, 0, 0, 0), "blocks_scatter": true, "planks": false, "speckle": 0.02, "carpet": {"style": "bands", "cell": 32, "accent": Color("7a2616"), "trim": Color("d9c9a0")}},
 	"water": {"label": "Water", "a": Color("2a5f70"), "b": Color("3f8696"), "freq": 0.03, "outline": Color(0.1, 0.2, 0.25, 0.8), "blocks_scatter": true, "planks": false, "speckle": 0.0},
 	"shadow": {"label": "Overlay: shadow", "a": Color(0, 0, 0, 0.25), "b": Color(0, 0, 0, 0.45), "freq": 0.01, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.0},
 	"moss": {"label": "Overlay: moss", "a": Color(0.25, 0.45, 0.1, 0.3), "b": Color(0.45, 0.65, 0.2, 0.5), "freq": 0.04, "outline": Color(0, 0, 0, 0), "blocks_scatter": false, "planks": false, "speckle": 0.0},
@@ -274,6 +287,8 @@ const WALL_STYLES := {
 	"sandstone_brick": ["Sandstone brick (tan)", 12.0],
 	# One-way edge: invisible in play, a purple arrowed line in the editor (see EdgeNode).
 	"edge": ["Edge (one-way)", 4.0],
+	# Cliff edge (see CliffEdgeNode): rock face dropping away on one side; width = depth of the face.
+	"cliff": ["Cliff edge", 28.0],
 	# Fences (see FenceNode): low, see-through, projectiles fly over them.
 	"fence": ["Fence: wooden", 4.0],
 	"fence_cap": ["Fence: capped posts", 4.0],
@@ -283,7 +298,7 @@ const WALL_STYLES := {
 	"fence_panel": ["Fence: stone panels", 6.0],
 	"fence_rubble": ["Fence: low stone", 14.0],
 }
-const WALL_STYLE_ORDER := ["wall", "basic", "barn", "hull", "rail", "wagon", "splintered", "stone_brick", "sandstone_brick", "edge", "fence", "fence_cap", "fence_iron",
+const WALL_STYLE_ORDER := ["wall", "basic", "barn", "hull", "rail", "wagon", "splintered", "stone_brick", "sandstone_brick", "edge", "cliff", "fence", "fence_cap", "fence_iron",
 		"fence_cube", "fence_ball", "fence_panel", "fence_rubble"]
 
 
@@ -351,6 +366,8 @@ static var PROPS: Dictionary = {
 	"book_shelf": {"defence": 0.40, "low": true, "label": "Book shelf", "radius": 46.0, "solid": 0.0, "rect": Vector2(88, 22)},
 	"table_clear": {"defence": 0.40, "low": true, "see_through": true, "label": "Table (clear)", "radius": 40.0, "solid": 30.0},
 	"table_small": {"defence": 0.30, "low": true, "see_through": true, "label": "Table (small)", "radius": 26.0, "solid": 20.0},
+	"end_table": {"defence": 0.25, "low": true, "see_through": true, "label": "End table", "radius": 17.0, "solid": 13.0},
+	"candle": {"label": "Candle", "radius": 5.0, "solid": 0.0},
 	"bottle": {"label": "Bottle", "radius": 7.0, "solid": 0.0},
 	"cup": {"label": "Cup", "radius": 6.0, "solid": 0.0},
 	"plate": {"label": "Plate", "radius": 9.0, "solid": 0.0},
@@ -456,6 +473,7 @@ const NPC_LOOT := {
 	"shotgun": "Shotgun",
 	"rifle": "Rifle",
 	"flintlock": "Flintlock Rifle",
+	"dynamite": "Dynamite",
 }
 ## Loot kinds from older maps that no longer exist -> what they become.
 const LOOT_MIGRATE := {"ammo": "none", "weapon": "none"}
@@ -555,7 +573,7 @@ const LEVEL_UPPER := 2
 const LEVEL_NAMES := ["Basement", "Ground floor", "Second floor"]
 const LEVEL_SHORT := ["B", "1", "2"]
 ## The basement is filled with this terrain instead of the scene theme's background.
-const BASEMENT_BACKGROUND := "dirt"
+const BASEMENT_BACKGROUND := "dark"
 
 
 static func level_of(o: Dictionary) -> int:
@@ -648,6 +666,31 @@ static func theme_terrain(theme: String) -> Array:
 	if THEMES.has(theme):
 		return THEMES[theme]["terrain"]
 	return TERRAIN.keys()
+
+
+## Carpets are one "Carpet" entry in the editor's terrain list with a separate Type dropdown. Each
+## type is still its own TERRAIN key (so maps, rendering and textures are unchanged): the plain
+## "carpet" first, then every entry with a "carpet" pattern definition, in table order.
+static func carpet_types() -> Array:
+	var out: Array = ["carpet"]
+	for k in TERRAIN:
+		if TERRAIN[k].has("carpet"):
+			out.append(k)
+	return out
+
+
+## True for the patterned carpet types (not the plain "carpet", which stands for the whole group).
+static func is_carpet_variant(key: String) -> bool:
+	return TERRAIN.get(key, {}).has("carpet")
+
+
+## Any carpet, plain or patterned. These get frayed edges and a pattern that turns with "rot".
+static func is_carpet(key: String) -> bool:
+	return key == "carpet" or is_carpet_variant(key)
+
+
+static func carpet_type_label(key: String) -> String:
+	return "Plain green" if key == "carpet" else str(TERRAIN[key]["label"])
 
 
 static func theme_props(theme: String) -> Array:
@@ -763,6 +806,9 @@ static func polygon_removed(d: Dictionary, idx: int) -> void:
 const LOOT_PROPS := ["barrel", "crate", "trunk"]
 ## The weapon pickup prop keeps the gun it shows in its "loot" field.
 const WEAPON_PROP := "weapon"
+
+## Props bullets can damage in play-test (they show wear and are shot apart); not targetable.
+const SHOOTABLE_PROPS := ["cactus"]
 ## XP on the ground: the prop's "xp" field (int) is how much the player gets for walking over it.
 ## In play-test it becomes a normal XP box (see XpDrop).
 const XP_PROP := "xp"
@@ -1064,6 +1110,53 @@ static func get_texture(type: String) -> Texture2D:
 					c = c.lightened(0.15)  # lit top edge of the block
 				elif ly >= rh2 - 2:
 					c = c.darkened(0.25)  # shaded lower edge
+			elif def.has("carpet"):
+				# Woven rug. The field colour is the noise blend above; the pattern repeats every `cell` px.
+				var cp: Dictionary = def["carpet"]
+				var ccell: int = cp.get("cell", 64)
+				var c_accent: Color = cp["accent"]
+				var c_trim: Color = cp["trim"]
+				var clx := x % ccell
+				var cly := y % ccell
+				var chalf := float(ccell) * 0.5
+				var cdx := absf(float(clx) + 0.5 - chalf) / chalf  # 0 at the cell centre, 1 at its edge
+				var cdy := absf(float(cly) + 0.5 - chalf) / chalf
+				if cp.get("style", "diamond") == "bands":
+					# Stripes across the cell with a chain of small diamonds down the middle.
+					var ct := float(cly) / float(ccell)
+					var chain := cdx + absf(ct - 0.5) * 4.0
+					if ct < 0.08 or ct > 0.92:
+						c = c_accent
+					elif (ct > 0.12 and ct < 0.16) or (ct > 0.84 and ct < 0.88):
+						c = c_trim
+					elif ct > 0.25 and ct < 0.75:
+						if chain < 0.45:
+							c = c_trim
+						elif chain < 0.95:
+							c = c_accent
+				else:
+					var cdia := cdx + cdy  # diamond distance: 0 at the centre, 2 at the cell corners
+					var ccx := mini(clx, ccell - 1 - clx)  # distance to the nearest cell corner
+					var ccy := mini(cly, ccell - 1 - cly)
+					if cdia < 0.2:
+						c = c_trim
+					elif cdia < 0.5:
+						c = c_accent
+					elif cdia < 0.58:
+						c = c_trim
+					elif cdia > 0.9 and cdia < 1.0:
+						c = c_accent
+					elif cdia >= 1.0 and cdia < 1.08:
+						c = c_trim
+					elif (ccx <= 4 and ccy <= 1) or (ccx <= 1 and ccy <= 4):
+						c = c_trim  # small cross where four cells meet
+				# Wool weave: a fine offset grain, plus a darker thread line every few pixels.
+				if (x + y / 2) % 2 == 0:
+					c = c.darkened(0.08)
+				else:
+					c = c.lightened(0.03)
+				if y % 4 == 0:
+					c = c.darkened(0.06)
 			elif def.has("stucco"):
 				# Rough render: relief from the noise slope, lit from the upper left.
 				var vn := clampf(src.get_pixel((x + 1) % 256, (y + 1) % 256).r, 0.0, 1.0)
@@ -1168,6 +1261,10 @@ static func to_dict(d: Dictionary) -> Dictionary:
 			po["coins"] = int(p["coins"])  # destination: coins needed to finish (only written when set)
 		if bool(p.get("bounties", false)):
 			po["bounties"] = true  # destination: every bounty must be dead first
+		if is_carpet(str(p["type"])) and absf(float(p.get("rot", 0.0))) > 0.0001:
+			po["rot"] = snappedf(float(p["rot"]), 0.0001)  # carpet: how far its pattern is turned (radians)
+		if not bool(p.get("fray", true)):
+			po["fray"] = false  # carpet: frayed edges are on unless switched off
 		out["polygons"].append(po)
 	for w in d["walls"]:
 		var wo := {"points": _pack(w["points"]), "closed": w["closed"], "width": w["width"], "style": w.get("style", "wall")}
@@ -1175,6 +1272,8 @@ static func to_dict(d: Dictionary) -> Dictionary:
 			wo["under"] = int(w["under"])  # only written for walls placed below some polygon
 		if bool(w.get("flip", false)):
 			wo["flip"] = true  # edge walls: the passable side is swapped
+		if bool(w.get("blocker", false)):
+			wo["blocker"] = true  # edge walls: blocks both ways instead of being one-way
 		out["walls"].append(wo)
 	for pr in d["props"]:
 		var pos: Vector2 = pr["pos"]
@@ -1282,6 +1381,10 @@ static func from_dict(j: Dictionary) -> Dictionary:
 			d["polygons"][d["polygons"].size() - 1]["coins"] = clampi(int(p["coins"]), 0, 999999)
 		if bool(p.get("bounties", false)):
 			d["polygons"][d["polygons"].size() - 1]["bounties"] = true
+		if absf(float(p.get("rot", 0.0))) > 0.0001:
+			d["polygons"][d["polygons"].size() - 1]["rot"] = float(p["rot"])
+		if not bool(p.get("fray", true)):
+			d["polygons"][d["polygons"].size() - 1]["fray"] = false
 	for r in j.get("roofs", []):
 		var rtype := str(r.get("type", "roof_shingle"))
 		var rfmt := str(r.get("format", ROOF_FORMAT_DEFAULT))
@@ -1293,6 +1396,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 			d["walls"][d["walls"].size() - 1]["under"] = int(w["under"])
 		if bool(w.get("flip", false)):
 			d["walls"][d["walls"].size() - 1]["flip"] = true
+		if bool(w.get("blocker", false)):
+			d["walls"][d["walls"].size() - 1]["blocker"] = true
 	for pr in j.get("props", []):
 		if not PROPS.has(str(pr.get("type", "tree"))):
 			continue  # prop type no longer exists (e.g. removed horses / cattle): drop it

@@ -39,6 +39,8 @@ func _physics_process(_delta: float) -> void:
 func _pick_target() -> Node2D:
 	if player == null or player.hp <= 0 or not Weapons.is_ranged(player.weapon):
 		return null
+	if Weapons.RANGED[player.weapon]["shot"] == "thrown":
+		return null  # a lob has no straight aim cone
 	if player.turn_mode and not player.my_turn:
 		return null
 	if is_instance_valid(player.target):

@@ -20,6 +20,7 @@ var _hit_flash := 0.0
 const ANIMATED_FIRES := ["building_fire", "small_fire", "burning_barrel", "burnt_tree"]
 const BARREL_HP := 30
 const CRATE_HP := 50
+const CACTUS_HP := 40
 
 ## Sent when shot apart, so a player targeting it drops the target at once.
 signal defeated(node: Node)
@@ -79,6 +80,13 @@ func make_interactive(loot_kind: String, is_locked: bool = false) -> void:
 	hp = max_hp()
 
 
+## Play-test: lets bullets damage this prop (a cactus). It shows wear as it is hit and is shot
+## apart when its health runs out. Unlike barrels and crates it is not targetable and holds no loot.
+func make_shootable() -> void:
+	add_to_group("breakable")
+	hp = max_hp()
+
+
 ## Crates, trunks and barrels are opened by hand (E / Open button).
 func is_openable() -> bool:
 	return kind == "crate" or kind == "trunk" or kind == "barrel"
@@ -86,6 +94,8 @@ func is_openable() -> bool:
 
 ## Barrels break quicker than the sturdier crates.
 func max_hp() -> int:
+	if kind == "cactus":
+		return CACTUS_HP
 	return BARREL_HP if kind == "barrel" else CRATE_HP
 
 
@@ -282,6 +292,10 @@ func _draw() -> void:
 			_draw_table_top(Vector2(80, 44))
 		"table_small":
 			_draw_table_top(Vector2(44, 44))
+		"end_table":
+			_draw_end_table()
+		"candle":
+			_draw_candle()
 		"bottle":
 			_draw_bottle()
 		"cup":
@@ -1313,6 +1327,28 @@ func _draw_water_trough() -> void:
 	draw_rect(Rect2(-33, -9, 66, 18), edge, false, 1.2)
 
 
+## Small end table from above: a plain square dark-wood top with a bevelled rim and an inset panel.
+func _draw_end_table() -> void:
+	var edge := Color("1e1006")
+	var r := Rect2(-14, -14, 28, 28)
+	draw_rect(Rect2(r.position + _u(Vector2(4, 6)), r.size), MapData.shadow_color(0.32))
+	draw_rect(r, Color("3e220f"))
+	var top := r.grow(-2.5)
+	draw_rect(top, Color("7a4825"))
+	var panel := top.grow(-2.5)
+	draw_rect(panel, Color("8c5629"))
+	draw_rect(panel, Color(0.2, 0.1, 0.04, 0.55), false, 0.8)
+	# Faint grain.
+	for gy in [-6.0, -2.0, 2.0, 6.0]:
+		draw_line(Vector2(-8, gy), Vector2(8, gy + 0.6), Color(0.35, 0.18, 0.07, 0.45), 0.8)
+	# Bevel: light on the top and left, shade on the bottom and right, then the outline.
+	draw_line(r.position + Vector2(1.2, 1.2), Vector2(r.end.x - 1.2, r.position.y + 1.2), Color(0.95, 0.7, 0.42, 0.4), 1.2)
+	draw_line(r.position + Vector2(1.2, 1.2), Vector2(r.position.x + 1.2, r.end.y - 1.2), Color(0.95, 0.7, 0.42, 0.28), 1.2)
+	draw_line(Vector2(r.position.x + 1.2, r.end.y - 1.2), r.end - Vector2(1.2, 1.2), Color(0, 0, 0, 0.35), 1.6)
+	draw_line(Vector2(r.end.x - 1.2, r.position.y + 1.2), r.end - Vector2(1.2, 1.2), Color(0, 0, 0, 0.3), 1.6)
+	draw_rect(r, edge, false, 1.6)
+
+
 ## A bare table top (no tableware) of the given size.
 func _draw_table_top(size: Vector2) -> void:
 	_draw_wood_top(Rect2(-size * 0.5, size))
@@ -1333,6 +1369,19 @@ func _draw_cup() -> void:
 	draw_circle(Vector2.ZERO, 5.0, Color("5a5446"), false, 1.0)
 	draw_circle(Vector2.ZERO, 3.4, Color("4a2a14"))  # drink
 	draw_arc(Vector2(6.5, 0), 2.4, -PI * 0.5, PI * 0.5, 8, Color("d9d2c0"), 1.6)  # handle
+
+
+## A lit candle from above: a cream wax stick with a melted top, a dark wick and a small flame.
+## Decoration only (the flame is drawn, it does not light the map).
+func _draw_candle() -> void:
+	draw_circle(_u(Vector2(1.2, 1.6)), 3.4, MapData.shadow_color(0.3))
+	draw_circle(Vector2.ZERO, 3.4, Color("e8dcb8"))
+	draw_circle(Vector2.ZERO, 3.4, Color("6a5c3a"), false, 0.8)
+	draw_circle(Vector2(-0.6, -0.6), 2.2, Color("f6eed2"))  # melted, lighter top
+	draw_circle(Vector2.ZERO, 1.4, Color("d2c498"))  # wax pool round the wick
+	draw_circle(Vector2.ZERO, 0.6, Color("2a2018"))  # wick
+	draw_circle(Vector2(0, -0.2), 1.5, Color(1.0, 0.75, 0.25, 0.9))  # flame seen from above
+	draw_circle(Vector2(0, -0.2), 0.7, Color(1.0, 0.95, 0.7))
 
 
 func _draw_plate() -> void:
@@ -1656,6 +1705,38 @@ func _draw_cactus(rng: RandomNumberGenerator) -> void:
 		draw_line(Vector2(cos(a), sin(a)) * 4.0, Vector2(cos(a), sin(a)) * 11.5, Color(0.1, 0.22, 0.08, 0.55), 1.0)
 	draw_circle(Vector2.ZERO, 2.5, Color("f08aa8"))
 	_outline(body, outline, 2.0)
+	_draw_cactus_damage()
+
+
+## Wear shown once a cactus has been shot: it yellows and wilts as its health drops, bullet holes
+## with pale rims and dripping sap appear (a few more with every hit), and it flashes when struck.
+## Uses its own random generator so the cactus itself is drawn exactly as before.
+func _draw_cactus_damage() -> void:
+	var dmg := 0.0
+	if hp > 0 and hp < max_hp():
+		dmg = 1.0 - float(hp) / float(max_hp())
+	if dmg > 0.0:
+		var wr := RandomNumberGenerator.new()
+		wr.seed = seed_v + 7919
+		# Wilting: a sickly yellow-brown wash over the plant.
+		draw_circle(Vector2.ZERO, 14.0, Color(0.72, 0.62, 0.2, 0.35 * dmg))
+		for arm_x in [-17.0, 17.0]:
+			draw_circle(Vector2(arm_x, 0.0), 7.0, Color(0.72, 0.62, 0.2, 0.3 * dmg))
+		for i in int(ceil(dmg * 7.0)):
+			var spot := Vector2.ZERO
+			if wr.randf() < 0.65:
+				spot = Vector2.from_angle(wr.randf() * TAU) * wr.randf_range(1.0, 10.0)
+			else:
+				spot = Vector2(signf(wr.randf() - 0.5) * wr.randf_range(8.0, 19.0), wr.randf_range(-3.0, 3.0))
+			var r := wr.randf_range(1.3, 2.1)
+			draw_circle(spot, r + 1.1, Color(0.85, 0.82, 0.5, 0.8))  # torn pale rim
+			draw_circle(spot, r, Color(0.1, 0.07, 0.03, 0.95))  # the hole
+			if i % 2 == 0:
+				draw_line(spot + Vector2(0, r), spot + Vector2(wr.randf_range(-1.0, 1.0), r + wr.randf_range(2.5, 5.0)), Color(0.55, 0.78, 0.4, 0.8), 1.2)  # sap
+	if _hit_flash > 0.0:
+		draw_circle(Vector2.ZERO, 15.0, Color(1, 0.95, 0.6, _hit_flash * 3.0))
+		for arm_x in [-17.0, 17.0]:
+			draw_circle(Vector2(arm_x, 0.0), 8.0, Color(1, 0.95, 0.6, _hit_flash * 3.0))
 
 
 func _draw_palm(rng: RandomNumberGenerator) -> void:

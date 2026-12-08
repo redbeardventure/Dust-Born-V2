@@ -31,6 +31,9 @@ var animate := false
 ## MapRenderer). A hidden character can't see, hear, be targeted or be hit.
 var level := 1
 var off_level := false
+## Play-test: outside the player's line of sight (set by MapRenderer). Not drawn and can't be
+## picked or targeted by the player, but it still sees, hears and acts as normal.
+var unseen := false
 var hp := MAX_HP
 var max_hp := MAX_HP  # set from the map (the editor's Health field)
 var move_tiles := MapData.DEFAULT_NPC_SPEED  # "Speed": tiles it can move in one action (editor field)
@@ -40,6 +43,8 @@ var xp := 0  # XP the player earns for killing this NPC / animal (the editor's X
 ## Guard: stands still (no patrol) and keeps looking in `guard_dir` (degrees, 0 = east/right,
 ## 90 = south/down) until it is engaged; afterwards it turns back to that direction.
 var guard := false
+## Map editor: draw the guard's view marker (only while the NPC is selected).
+var show_guard_marker := false
 ## Call for help (editor toggle, default off): only NPCs with this on yell for help in a fight.
 var call_help := false
 var guard_dir := 90.0
@@ -190,7 +195,34 @@ func weapon_drawn() -> bool:
 var _weapon_was_drawn := false
 
 
+const PUSH_SPEED := 120.0   # px/s a bullet shoves a character at first (about 12 px in all)
+const PUSH_DECAY := 600.0   # px/s^2 the shove slows by
+var _bullet_push := Vector2.ZERO
+
+
+## A bullet hit: shove this character a little along the shot's direction (see Projectile).
+func knockback(dir: Vector2) -> void:
+	if hp > 0 and dir != Vector2.ZERO:
+		_bullet_push = dir.normalized() * PUSH_SPEED
+
+
+## Slides the character along the shove, stopping at walls and solid props (layers 1 and 4).
+func _tick_push(delta: float) -> void:
+	if _bullet_push == Vector2.ZERO:
+		return
+	var step := _bullet_push * delta
+	var q := PhysicsRayQueryParameters2D.create(global_position, global_position + step + _bullet_push.normalized() * 6.0,
+			SIGHT_MASK | Projectile.LOW_MASK)
+	if get_world_2d().direct_space_state.intersect_ray(q).is_empty():
+		global_position += step
+		queue_redraw()
+	else:
+		_bullet_push = Vector2.ZERO
+	_bullet_push = _bullet_push.move_toward(Vector2.ZERO, PUSH_DECAY * delta)
+
+
 func _physics_process(delta: float) -> void:
+	_tick_push(delta)
 	var drawn := weapon_drawn()
 	if drawn != _weapon_was_drawn:
 		_weapon_was_drawn = drawn
@@ -767,7 +799,7 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, 17.0, 0.0, TAU, 28, Color(1.0, 0.85, 0.25, 0.95), 2.5)
 	if show_fov and animate and hp > 0 and disposition == "hostile":
 		_draw_fov()
-	if guard and not animate:
+	if guard and not animate and show_guard_marker:
 		_draw_guard_marker()
 	draw_circle(Vector2(2.5, 3.5), 9.0, MapData.shadow_color(0.3))
 	draw_circle(Vector2.ZERO, 8.0, col)

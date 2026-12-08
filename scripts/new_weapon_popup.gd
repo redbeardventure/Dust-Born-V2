@@ -24,6 +24,8 @@ const SLOT_POS := {
 	"mag": Vector2(0.83, 0.88),
 }
 const SLOT_SIZE := Vector2(190, 60)
+const BOX_SIZE := Vector2(24, 18)
+const CELL_SIZE := Vector2(190, 82)  # slot button plus its row of upgrade boxes
 
 var _key := ""
 var _info_only := false
@@ -127,7 +129,7 @@ func _build_stage(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 	var stage := Control.new()
 	stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage.custom_minimum_size = Vector2(560, 360)
+	stage.custom_minimum_size = Vector2(560, 400)
 
 	var mag: int = int(player.call("mag", key)) if player != null and player.has_method("mag") else int(w["mag"])
 	var slots := {}
@@ -136,21 +138,24 @@ func _build_stage(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 	slots["delay"] = _upgrade_slot(key, "delay", "Shot delay", "-%d%%" % roundi(WeaponUpgrades.level(ups, key, "delay") * 10.0), ups, player)
 	slots["accuracy"] = _upgrade_slot(key, "accuracy", "Accuracy", "+%d%%" % roundi(WeaponUpgrades.level(ups, key, "accuracy") * 10.0), ups, player)
 	slots["range"] = _upgrade_slot(key, "range", "Range", "+%d%%" % roundi(WeaponUpgrades.level(ups, key, "range") * 10.0), ups, player)
-	var mag_slot := Button.new()
-	mag_slot.text = "Magazine\n%d rounds" % mag
-	mag_slot.disabled = true
-	mag_slot.focus_mode = Control.FOCUS_NONE
-	slots["mag"] = mag_slot
+	slots["mag"] = _upgrade_slot(key, "mag", "Magazine", "%d rounds" % mag, ups, player)
+	var cells := {}  # stat -> the slot button with its row of boxes underneath
 	for k in slots:
 		var s: Button = slots[k]
 		s.custom_minimum_size = SLOT_SIZE
-		s.size = SLOT_SIZE
-		stage.add_child(s)
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 4)
+		cell.custom_minimum_size = CELL_SIZE
+		cell.size = CELL_SIZE
+		cell.add_child(s)
+		cell.add_child(_box_row(k, ups, key, player))
+		stage.add_child(cell)
+		cells[k] = cell
 
 	var place := func() -> void:
-		for k in slots:
-			var s: Button = slots[k]
-			s.position = stage.size * (SLOT_POS[k] as Vector2) - SLOT_SIZE * 0.5
+		for k in cells:
+			var c: Control = cells[k]
+			c.position = stage.size * (SLOT_POS[k] as Vector2) - CELL_SIZE * 0.5
 		stage.queue_redraw()
 	stage.resized.connect(place)
 	place.call_deferred()
@@ -158,8 +163,8 @@ func _build_stage(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 	stage.draw.connect(func() -> void:
 		var c := stage.size * 0.5
 		for k in slots:
-			var s: Button = slots[k]
-			var from := s.position + SLOT_SIZE * 0.5
+			var s: Control = cells[k]
+			var from := s.position + CELL_SIZE * 0.5
 			var edge := from + (c - from).normalized() * SLOT_SIZE.x * 0.5 if absf(c.x - from.x) > 1.0 else from
 			stage.draw_line(edge, c + (from - c).normalized() * minf(stage.size.x, stage.size.y) * 0.18, Color(1, 1, 1, 0.3), 1.0, true)
 		var box := minf(stage.size.x * 0.4, stage.size.y * 0.9)  # clear of the slots at both sides
@@ -167,23 +172,54 @@ func _build_stage(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 	return stage
 
 
-## One buyable upgrade: label, current bonus and level, and the XP price of the next level.
+## One upgrade: label, current bonus and level. Click it (or a box below) to fill the next box for BOX_COST XP.
 func _upgrade_slot(key: String, stat: String, caption: String, bonus: String, ups: Dictionary, player: Node) -> Button:
 	var lv := WeaponUpgrades.level(ups, key, stat)
-	var price := WeaponUpgrades.cost(ups, key, stat)
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_ALL
-	var pips := "#".repeat(lv) + "-".repeat(WeaponUpgrades.MAX_LEVEL - lv)
-	if price == 0:
-		b.text = "%s %s\n[%s] MAX" % [caption, bonus if lv > 0 else "", pips]
+	if lv >= WeaponUpgrades.MAX_LEVEL:
+		b.text = "%s %s\nLevel %d  MAX" % [caption, bonus if lv > 0 or stat == "mag" else "", lv]
 		b.disabled = true
 	else:
-		b.text = "%s %s\n[%s]  + %d XP" % [caption, bonus if lv > 0 else "", pips, price]
+		b.text = "%s %s\nLevel %d  |  %d XP per box" % [caption, bonus if lv > 0 or stat == "mag" else "", lv, WeaponUpgrades.BOX_COST]
 		var xp := int(player.get("xp")) if player != null and "xp" in player else 0
-		b.disabled = player == null or xp < price
-		b.tooltip_text = "Buy level %d of %s for %d XP" % [lv + 1, caption.to_lower(), price]
+		b.disabled = player == null or xp < WeaponUpgrades.BOX_COST
+		b.tooltip_text = "Fill a box for %d XP. Fill all %d to upgrade %s." % [WeaponUpgrades.BOX_COST, WeaponUpgrades.BOXES, caption.to_lower()]
 		b.pressed.connect(func() -> void: _buy(stat))
 	return b
+
+
+## The row of empty boxes under an upgrade. Filled boxes glow XP-blue; each click fills the next one.
+func _box_row(stat: String, ups: Dictionary, key: String, player: Node) -> Control:
+	var n := WeaponUpgrades.filled(ups, key, stat)
+	var maxed := WeaponUpgrades.level(ups, key, stat) >= WeaponUpgrades.MAX_LEVEL
+	var xp := int(player.get("xp")) if player != null and "xp" in player else 0
+	var can_buy := player != null and not maxed and xp >= WeaponUpgrades.BOX_COST
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 5)
+	for i in WeaponUpgrades.BOXES:
+		var bx := Control.new()
+		bx.custom_minimum_size = BOX_SIZE
+		var is_filled := i < n
+		bx.draw.connect(func() -> void:
+			var r := Rect2(Vector2.ZERO, bx.size)
+			if is_filled:
+				for g in 3:  # soft glow around the box
+					bx.draw_rect(r.grow(float(3 - g) * 1.5), Color(XP_COLOR, 0.12), true)
+				bx.draw_rect(r, XP_COLOR, true)
+				bx.draw_rect(Rect2(r.position + Vector2(2, 2), Vector2(r.size.x - 4, 4)), Color(1, 1, 1, 0.45), true)
+			else:
+				bx.draw_rect(r, Color(1, 1, 1, 0.06), true)
+				bx.draw_rect(r, Color(1, 1, 1, 0.4), false, 1.0))
+		if i == n and can_buy:
+			bx.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			bx.tooltip_text = "Fill for %d XP" % WeaponUpgrades.BOX_COST
+			bx.gui_input.connect(func(ev: InputEvent) -> void:
+				if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+					_buy(stat))
+		row.add_child(bx)
+	return row
 
 
 ## The row of mod boxes under the weapon. Empty boxes show "+ Empty"; click one to fit a mod.
@@ -316,13 +352,10 @@ func _buy(stat: String) -> void:
 	if player == null or not "upgrades" in player:
 		return
 	var ups: Dictionary = player.get("upgrades")
-	var price := WeaponUpgrades.cost(ups, _key, stat)
-	if price == 0 or int(player.get("xp")) < price:
+	var price := WeaponUpgrades.BOX_COST
+	if int(player.get("xp")) < price or not WeaponUpgrades.fill_box(ups, _key, stat):
 		return
 	player.set("xp", int(player.get("xp")) - price)
-	if not ups.has(_key):
-		ups[_key] = {}
-	ups[_key][stat] = WeaponUpgrades.level(ups, _key, stat) + 1
 	player.emit_signal("xp_changed", int(player.get("xp")), 0)
 	_build()
 

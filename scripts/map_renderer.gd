@@ -527,6 +527,66 @@ func _under_lifted_floor(p: Vector2) -> bool:
 	return false
 
 
+## Play-test: the player's eyes, set each frame by update_vision (none = everyone counts as seen).
+var _viewer: Node2D = null
+## What blocks the player's sight: walls, closed doors and tall props (layer 1). Low props
+## (crates, barrels), fences and water don't; windows and see-through furniture are skipped.
+const VISION_MASK := 1
+## Px either side of a character's centre also tested, so someone half round a corner still shows.
+const VISION_SIDE := 8.0
+
+
+## Play-test, each frame: NPCs and animals are only drawn (and can only be picked) while the player
+## has a clear line of sight to them.
+func update_vision(viewer: Node2D) -> void:
+	if not physics_enabled:
+		return
+	_viewer = viewer
+	_update_characters()
+
+
+## True when the player can see `npc`: nothing solid between the player and its centre or either
+## side of it. Characters on another floor follow the level rules instead (level_shown, floors).
+func _player_sees(npc: NpcNode) -> bool:
+	if not physics_enabled or _viewer == null or not is_instance_valid(_viewer):
+		return true
+	if npc.level != current_level:
+		return true
+	var from := _viewer.global_position
+	var to := npc.global_position
+	if from.distance_to(to) < 1.0:
+		return true
+	var side := (to - from).normalized().orthogonal() * VISION_SIDE
+	var space := get_world_2d().direct_space_state
+	var skip: Array[RID] = []
+	if _viewer is CollisionObject2D:
+		skip.append((_viewer as CollisionObject2D).get_rid())
+	for p: Vector2 in [to, to + side, to - side]:
+		if _sight_clear(space, from, p, skip):
+			return true
+	return false
+
+
+## Nothing that blocks the player's sight between `from` and `to` (see VISION_MASK).
+func _sight_clear(space: PhysicsDirectSpaceState2D, from: Vector2, to: Vector2, skip: Array[RID]) -> bool:
+	var ex: Array[RID] = skip.duplicate()
+	var q := PhysicsRayQueryParameters2D.create(from, to, VISION_MASK)
+	for i in 12:
+		q.exclude = ex
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			return true
+		var col := hit["collider"] as Object
+		var op: OpeningNode = null
+		if col is Node:
+			op = (col as Node).get_parent() as OpeningNode
+		if col.has_meta("see_through") or (op != null and op.kind == "window"):
+			ex.append(hit["rid"])  # glass, tables, chairs: looked straight through
+			continue
+		return false
+	return true
+
+
 ## NPCs and animals: hidden (and out of the fight) when their level can't be seen from here.
 func _update_characters() -> void:
 	for parent in [_npcs, _animals]:
@@ -536,8 +596,10 @@ func _update_characters() -> void:
 				continue
 			var shown := level_shown(npc.level, npc.global_position)
 			npc.off_level = not shown
-			# Not drawn while their floor is lifted off over the player's head.
-			npc.visible = shown and not (npc.level != current_level and _under_lifted_floor(npc.global_position))
+			var seen := _player_sees(npc)
+			npc.unseen = not seen
+			# Not drawn while their floor is lifted off over the player's head, or out of sight.
+			npc.visible = shown and seen and not (npc.level != current_level and _under_lifted_floor(npc.global_position))
 			if not physics_enabled:
 				npc.modulate.a = OTHER_LEVEL_DIM if (show_all_levels and npc.level != current_level) else 1.0
 
@@ -602,7 +664,7 @@ func rebuild_terrain() -> void:
 	for p in data["polygons"]:
 		var pts: PackedVector2Array = p["points"]
 		if pts.size() >= 3:
-			var n := _make_poly(p["type"], pts)
+			var n := _make_poly(p["type"], pts, false, float(p.get("rot", 0.0)), bool(p.get("fray", true)))
 			n.z_index = LEVEL_TERRAIN_Z[_lv_of(p)]
 			_terrain.add_child(n)
 			_poly_nodes.append(n)
@@ -828,11 +890,71 @@ static func _plank_uv(type: String, pts: PackedVector2Array) -> PackedVector2Arr
 	return uv
 
 
-func _make_poly(type: String, pts: PackedVector2Array, is_background := false) -> Node2D:
+## Carpets: the pattern is anchored to the polygon (a medallion sits on its centre) and turned by
+## `rot` radians, so rotating the rug turns its pattern with it.
+static func _carpet_uv(type: String, pts: PackedVector2Array, rot: float) -> PackedVector2Array:
+	var c := MapData.centroid(pts)
+	var half := float((MapData.TERRAIN[type].get("carpet", {}) as Dictionary).get("cell", 0)) * 0.5
+	var uv := PackedVector2Array()
+	for p in pts:
+		uv.append((p - c).rotated(-rot) + Vector2(half, half))
+	return uv
+
+
+## Frayed carpet edge: a worn, darker rim just inside the outline and a fringe of loose threads
+## sticking out past it. Threads are random but seeded from the shape, so they don't change on rebuild.
+func _add_carpet_fray(holder: Node2D, type: String, pts: PackedVector2Array) -> void:
+	var def: Dictionary = MapData.TERRAIN[type]
+	var thread: Color = (def.get("carpet", {}) as Dictionary).get("trim", (def["b"] as Color).lightened(0.35))
+	var worn: Color = (def["a"] as Color).darkened(0.5)
+	worn.a = 0.45
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(pts)
+	var seg := PackedVector2Array()
+	var cols := PackedColorArray()
+	var n := pts.size()
+	for i in n:
+		var a := pts[i]
+		var b := pts[(i + 1) % n]
+		var elen := a.distance_to(b)
+		if elen < 1.0:
+			continue
+		var t := (b - a) / elen
+		var out_n := Vector2(t.y, -t.x)
+		if Geometry2D.is_point_in_polygon((a + b) * 0.5 + out_n * 2.0, pts):
+			out_n = -out_n  # point away from the rug
+		var d := 0.0
+		while d < elen and seg.size() < 12000:
+			var base := a + t * d
+			var ang := rng.randf_range(-0.6, 0.6)
+			var dir := out_n.rotated(ang)
+			var l := rng.randf_range(1.5, 4.0)
+			seg.append(base - out_n)  # starts a hair inside, so there's no gap at the edge
+			seg.append(base + dir * l)
+			var col := thread.darkened(rng.randf_range(0.0, 0.35)) if rng.randf() < 0.7 else thread.lightened(rng.randf_range(0.0, 0.2))
+			col.a = rng.randf_range(0.7, 1.0)
+			cols.append(col)
+			d += rng.randf_range(1.6, 3.2)
+	var fray := Node2D.new()
+	holder.add_child(fray)
+	fray.draw.connect(func() -> void:
+		var ring := pts.duplicate()
+		ring.append(pts[0])
+		fray.draw_polyline(ring, worn, 2.5)  # worn rim
+		if seg.size() >= 2:
+			fray.draw_multiline_colors(seg, cols, 1.0))
+	fray.queue_redraw()
+
+
+func _make_poly(type: String, pts: PackedVector2Array, is_background := false, rot := 0.0, fray := true) -> Node2D:
 	var holder := Node2D.new()
 	var poly := Polygon2D.new()
 	poly.polygon = pts
-	poly.uv = _plank_uv(type, pts) if not is_background else pts
+	var is_rug := not is_background and MapData.is_carpet(type)
+	if is_rug:
+		poly.uv = _carpet_uv(type, pts, rot)
+	else:
+		poly.uv = _plank_uv(type, pts) if not is_background else pts
 	poly.texture = MapData.get_texture(type)
 	poly.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	if WATER_TYPES.has(type):
@@ -842,6 +964,8 @@ func _make_poly(type: String, pts: PackedVector2Array, is_background := false) -
 		if not is_background:
 			_add_water_edge(holder, poly, type, pts)
 	holder.add_child(poly)
+	if is_rug and fray:
+		_add_carpet_fray(holder, type, pts)
 	if WATER_TYPES.has(type) and not is_background:
 		_add_depth_rings(holder, pts)
 	var def: Dictionary = MapData.TERRAIN.get(type, MapData.TERRAIN["grass"])
@@ -1079,8 +1203,11 @@ func _build_wall(w: Dictionary, pts: PackedVector2Array, openings: Array) -> voi
 		_wall_layer(rn)
 		_reg(rn, "wall", _wall_level, _wall_centre)
 		return
+	if style == "cliff":
+		_add_cliff_piece(pts, closed, width, bool(w.get("flip", false)))
+		return
 	if style == "edge":
-		_add_edge_piece(pts, closed, bool(w.get("flip", false)))
+		_add_edge_piece(pts, closed, bool(w.get("flip", false)), bool(w.get("blocker", false)))
 		return
 	# Doors and windows cut a gap in the wall they sit on (same level only).
 	var cuts: Array = []
@@ -1110,7 +1237,7 @@ func _wall_layer(node: CanvasItem) -> void:
 ## or against a roof of its level. Fences and rails are outdoor features and don't count.
 func _is_building_wall(w: Dictionary) -> bool:
 	var style := str(w.get("style", "wall"))
-	if MapData.is_fence(style) or style == "rail" or style == "edge":
+	if MapData.is_fence(style) or style == "rail" or style == "edge" or style == "cliff":
 		return false
 	if bool(w.get("closed", false)):
 		return true
@@ -1251,12 +1378,13 @@ func _add_wall_piece(pts: PackedVector2Array, closed: bool, width: float, style:
 ## A one-way edge. In play it is only collision: each segment is a one-way shape that stops
 ## movement along its local +Y and lets the player through the other way (no drawing, no light
 ## occluder). In the editor it is drawn as a purple arrowed line instead.
-func _add_edge_piece(pts: PackedVector2Array, closed: bool, flip: bool) -> void:
+func _add_edge_piece(pts: PackedVector2Array, closed: bool, flip: bool, blocker: bool = false) -> void:
 	if not physics_enabled:
 		var en := EdgeWall.new()
 		en.points = pts
 		en.closed = closed
 		en.flip = flip
+		en.blocker = blocker
 		_wall_target.add_child(en)
 		_wall_layer(en)
 		_reg(en, "wall", _wall_level, _wall_centre)
@@ -1285,9 +1413,40 @@ func _add_edge_piece(pts: PackedVector2Array, closed: bool, flip: bool) -> void:
 			shape.a = Vector2.ZERO
 			shape.b = Vector2(seg.length(), 0.0)
 		cs.shape = shape
-		cs.one_way_collision = true
+		cs.one_way_collision = not blocker  # a blocker stops everyone from both sides
 		cs.one_way_collision_margin = 4.0
 		body.add_child(cs)
+		_walls.add_child(body)
+		_reg_body(body, "wall", _wall_level)
+
+
+## A cliff edge: drawn by CliffEdgeNode (no light occluder). In play-test the lip blocks walking
+## (not shots or sight), like a fence, so nobody steps off the edge.
+func _add_cliff_piece(pts: PackedVector2Array, closed: bool, width: float, flip: bool) -> void:
+	var cn := CliffEdgeNode.new()
+	cn.points = pts
+	cn.closed = closed
+	cn.width = width
+	cn.flip = flip
+	_wall_target.add_child(cn)
+	_wall_layer(cn)
+	_reg(cn, "wall", _wall_level, _wall_centre)
+	if physics_enabled:
+		var path := PackedVector2Array(pts)
+		if closed:
+			path.append(pts[0])
+		var body := StaticBody2D.new()
+		body.collision_layer = Projectile.LOW_MASK
+		body.set_meta("see_through", true)
+		for i in path.size() - 1:
+			if path[i].distance_to(path[i + 1]) < 0.5:
+				continue
+			var cs := CollisionShape2D.new()
+			var seg := SegmentShape2D.new()
+			seg.a = path[i]
+			seg.b = path[i + 1]
+			cs.shape = seg
+			body.add_child(cs)
 		_walls.add_child(body)
 		_reg_body(body, "wall", _wall_level)
 
@@ -1357,6 +1516,8 @@ func rebuild_props() -> void:
 		node.self_modulate.a = float(pr.get("opacity", 1.0))  # separate from modulate, which the canopy fade uses
 		if physics_enabled and MapData.LOOT_PROPS.has(pr["type"]):
 			node.make_interactive(str(pr.get("loot", "none")), bool(pr.get("locked", false)))  # selectable; barrels can be shot
+		if physics_enabled and MapData.SHOOTABLE_PROPS.has(pr["type"]):
+			node.make_shootable()  # bullets damage it and it shows the wear
 		if pr["type"] == MapData.WEAPON_PROP:
 			node.loot = str(pr.get("loot", "pistol"))  # the gun shown (editor and game)
 			if physics_enabled:
@@ -1474,7 +1635,7 @@ func _fit_to_wall(o: Dictionary) -> Dictionary:
 	var best_d := OPENING_SNAP
 	for w in data["walls"]:
 		var style := str(w.get("style", "wall"))
-		if style == "rail" or style == "edge" or _lv_of(w) != lvl:
+		if style == "rail" or style == "edge" or style == "cliff" or _lv_of(w) != lvl:
 			continue
 		var pts: PackedVector2Array = w["points"]
 		var segs := pts.size() if bool(w["closed"]) else pts.size() - 1
@@ -1535,8 +1696,24 @@ func rebuild_npcs() -> void:
 		node.animate = physics_enabled
 		node.level = _lv_of(n)
 		node.position = n["pos"]
+		node.show_guard_marker = _npcs.get_child_count() == editor_sel_npc
 		_npcs.add_child(node)
 	_apply_levels()
+
+
+## Map editor: index of the selected NPC (-1 = none). Only that NPC shows its guard view marker.
+var editor_sel_npc := -1
+
+
+func set_editor_sel_npc(i: int) -> void:
+	if i == editor_sel_npc:
+		return
+	editor_sel_npc = i
+	for k in _npcs.get_child_count():
+		var node := _npcs.get_child(k) as NpcNode
+		if node != null:
+			node.show_guard_marker = k == i
+			node.queue_redraw()
 
 
 # ---------------------------------------------------------------- animals
@@ -1665,7 +1842,7 @@ func update_polygon(i: int) -> void:
 	if old == null or pts.size() < 3:
 		rebuild_terrain()
 		return
-	var n := _make_poly(p["type"], pts)
+	var n := _make_poly(p["type"], pts, false, float(p.get("rot", 0.0)), bool(p.get("fray", true)))
 	n.z_index = LEVEL_TERRAIN_Z[_lv_of(p)]
 	_terrain.add_child(n)
 	_terrain.move_child(n, old.get_index())

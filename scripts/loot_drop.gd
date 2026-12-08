@@ -144,6 +144,12 @@ static func draw_icon(ci: CanvasItem, loot_kind: String, c: Vector2, s: float) -
 			ci.draw_line(c + Vector2(-1, -2) * s, c + Vector2(7, -2) * s, Color("4a4e55"), 1.6 * s)
 			ci.draw_line(c + Vector2(-1, 0.5) * s, c + Vector2(7, 0.5) * s, Color("4a4e55"), 1.6 * s)
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-7, 1) * s, c + Vector2(-1, -3) * s, c + Vector2(-1, 2) * s, c + Vector2(-5, 4) * s]), Color("8a5a2a"))
+		"dynamite":  # red stick with a paper band and a lit fuse
+			ci.draw_line(c + Vector2(-5, 4) * s, c + Vector2(3, -4) * s, Color("7a1c10"), 5.0 * s)
+			ci.draw_line(c + Vector2(-5, 4) * s, c + Vector2(3, -4) * s, Color("b8321f"), 3.6 * s)
+			ci.draw_line(c + Vector2(-2.5, 1.5) * s, c + Vector2(-0.5, -0.5) * s, Color("d8c08a"), 5.0 * s)
+			ci.draw_line(c + Vector2(3, -4) * s, c + Vector2(5, -7) * s, Color("5a4a2a"), 1.2 * s)
+			ci.draw_circle(c + Vector2(5, -7) * s, 1.6 * s, Color(1.0, 0.85, 0.35))
 		"rifle":  # long single barrel, stock and scope
 			ci.draw_line(c + Vector2(-2, -1) * s, c + Vector2(8, -1) * s, Color("4a4e55"), 1.4 * s)
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-8, 1) * s, c + Vector2(-2, -2.5) * s, c + Vector2(-2, 1.5) * s, c + Vector2(-6, 4) * s]), Color("8a5a2a"))

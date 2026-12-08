@@ -16,6 +16,9 @@ const RANGED := {
 	"flintlock": {"label": "Flintlock Rifle", "shot": "bullet", "speed": 1200.0, "damage": 50, "cooldown": 1.0, "range": 8 * TILE, "spread": 0.015, "mag": 1, "reload": 6.0},
 	# Shotgun: each shot is a spread of `pellets` projectiles; damage is per pellet.
 	"shotgun": {"label": "Shotgun", "shot": "pellet", "speed": 850.0, "damage": 9, "pellets": 7, "cooldown": 1.3, "range": 4.5 * TILE, "spread": 0.22, "mag": 2, "reload": 2.8},
+	# Dynamite: thrown, not fired. `speed` is how fast the stick flies (px/s), `damage` is dealt at
+	# the centre of the blast and falls off to 40% at its edge (`radius`, px). See ThrownDynamite.
+	"dynamite": {"label": "Dynamite", "shot": "thrown", "speed": 280.0, "damage": 60, "cooldown": 1.0, "range": 5 * TILE, "spread": 0.0, "mag": 1, "reload": 4.0, "radius": 72.0},
 }
 
 ## Image icons for GUI buttons (weapons not listed here use the drawn icon from draw_icon()).
@@ -111,7 +114,7 @@ static func icon_texture(key: String) -> Texture2D:
 
 
 ## Choices offered to the player, in button order.
-const PLAYER_CHOICES := ["pistol", "shotgun", "rifle", "flintlock"]  # no melee for now
+const PLAYER_CHOICES := ["pistol", "shotgun", "rifle", "flintlock", "dynamite"]  # no melee for now
 
 
 ## How far off (pixels, either side) a bullet can land at the end of the weapon's range;
@@ -190,6 +193,8 @@ static func length(key: String) -> float:
 			return 22.0
 		"rifle", "shotgun", "flintlock":
 			return 16.0
+		"dynamite":
+			return 9.0
 	return 12.0
 
 
@@ -208,6 +213,14 @@ static func draw_held(ci: CanvasItem, key: String, facing: Vector2, base: Vector
 			ci.draw_line(base, mid, Color("7a5230"), 4.5 * s)
 			ci.draw_line(mid + side, tip + side, Color("2a2a2e"), 2.0 * s)
 			ci.draw_line(mid - side, tip - side, Color("2a2a2e"), 2.0 * s)
+		"dynamite":  # red stick with a paper band and a lit fuse
+			var perp := facing.orthogonal()
+			ci.draw_line(base, tip, Color("7a1c10"), 5.0 * s)
+			ci.draw_line(base, tip, Color("b8321f"), 3.6 * s)
+			ci.draw_line(base.lerp(tip, 0.4), base.lerp(tip, 0.6), Color("d8c08a"), 5.0 * s)
+			var fuse := tip + facing * 3.5 * s + perp * 1.5 * s
+			ci.draw_line(tip, fuse, Color("5a4a2a"), 1.2 * s)
+			ci.draw_circle(fuse, 1.5 * s, Color(1.0, 0.85, 0.35))
 		_:
 			ci.draw_line(base, tip, Color("d0d4d8"), 2.5 * s)
 

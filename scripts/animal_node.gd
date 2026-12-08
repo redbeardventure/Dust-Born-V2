@@ -181,6 +181,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
+	_tick_push(delta)
 	_sync_solid()
 	if off_level or level != MapRenderer.active_level:
 		return  # another floor: animals only act on the player's level
@@ -515,7 +516,8 @@ func _draw() -> void:
 			draw_colored_polygon(_ellipse(Vector2(2, 3) * s, 13.0 * s * (1.0 - 0.2 * _lift), 11.0 * s * DEER_WIDTH * (1.0 - 0.3 * _lift), 20), MapData.shadow_color(0.28 - 0.1 * _lift))
 		else:
 			draw_circle(Vector2(2, 3) * s, shadow_r, MapData.shadow_color(0.28))
-	draw_arc(Vector2.ZERO, 13.0 * s + 2.0, 0.0, TAU, 24, Color(ring, 0.65), 1.5)
+	if species != "horse":  # horses have no disposition ring
+		draw_arc(Vector2.ZERO, 13.0 * s + 2.0, 0.0, TAU, 24, Color(ring, 0.65), 1.5)
 
 	# Everything below is drawn facing +x, then turned to face where the animal looks.
 	draw_set_transform(Vector2.ZERO, _facing.angle(), Vector2.ONE)

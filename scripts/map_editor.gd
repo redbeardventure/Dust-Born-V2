@@ -69,6 +69,9 @@ var _dialog_mode := "open"
 # UI references
 var tool_buttons: Array = []
 var terrain_keys: Array = []
+var carpet_opt: OptionButton  # the Type dropdown, shown while the "Carpet" terrain is chosen
+var fray_check: CheckBox   # carpet: frayed edges on / off
+var carpet_keys: Array = []   # TERRAIN key for each item of carpet_opt
 var prop_keys: Array = []  # props currently listed in prop_opt (the palette filtered by prop_search)
 var _all_prop_keys: Array = []
 var prop_search: LineEdit
@@ -97,6 +100,7 @@ var npc_shadow_check: CheckBox
 var light_box: PanelContainer
 var wall_width: SpinBox
 var wall_flip: CheckBox
+var wall_blocker: CheckBox
 var snap_check: CheckBox
 var grid_check: CheckBox
 var light_check: CheckBox
@@ -672,6 +676,45 @@ func _build_terrain_bar() -> void:
 	terrain_opt.item_selected.connect(_on_terrain_selected)
 	_row(row, "Terrain", terrain_opt)
 	_make_grid_picker(terrain_opt, "Search textures...")
+	carpet_opt = OptionButton.new()
+	carpet_opt.custom_minimum_size.x = 200
+	carpet_opt.add_theme_constant_override("icon_max_width", PROP_ICON_PX)
+	carpet_keys = MapData.carpet_types()
+	for k in carpet_keys:
+		carpet_opt.add_icon_item(_terrain_icon(k), MapData.carpet_type_label(k))
+	carpet_opt.select(maxi(carpet_keys.find("carpet_persian_red"), 0))
+	carpet_opt.item_selected.connect(_on_carpet_selected)
+	_row(row, "Type", carpet_opt, 40)
+	_make_grid_picker(carpet_opt, "Search carpets...")
+	fray_check = _check(row, "Frayed edges", true, _on_fray_toggled)
+	_update_carpet_row()
+
+
+## The Type dropdown only shows while "Carpet" is the chosen terrain.
+func _update_carpet_row() -> void:
+	if carpet_opt != null and terrain_opt != null and not terrain_keys.is_empty():
+		var is_rug: bool = terrain_keys[maxi(terrain_opt.selected, 0)] == "carpet"
+		carpet_opt.get_parent().visible = is_rug
+		fray_check.visible = is_rug
+
+
+func _on_fray_toggled(on: bool) -> void:
+	if _ui_lock or sel_kind != "polygon":
+		return  # Polygon tool: the choice applies to the next polygon drawn
+	push_undo()
+	if on:
+		data["polygons"][sel_idx].erase("fray")
+	else:
+		data["polygons"][sel_idx]["fray"] = false
+	renderer.update_polygon(sel_idx)
+
+
+func _on_carpet_selected(_i: int) -> void:
+	if _ui_lock or sel_kind != "polygon":
+		return  # Polygon tool: the choice applies to the next polygon drawn
+	push_undo()
+	data["polygons"][sel_idx]["type"] = carpet_keys[maxi(carpet_opt.selected, 0)]
+	renderer.rebuild_terrain()
 
 
 ## Destination settings: coins needed and bounties-first. Shown for a selected destination or the Destination tool.
@@ -1404,10 +1447,15 @@ func _build_wall_bar() -> void:
 	_row(row, "Wall style", wall_style_opt)
 	wall_width = _spin(row, "Wall width", 4, 120, 12, 1, _on_wall_width)
 	wall_flip = CheckBox.new()
-	wall_flip.text = "Flip direction (edge)"
-	wall_flip.tooltip_text = "Edge walls: swap the side the player can cross from. The purple arrows show the way through."
+	wall_flip.text = "Flip direction (edge / cliff)"
+	wall_flip.tooltip_text = "Edge walls: swap the side the player can cross from (the purple arrows show the way through). Cliff edges: put the rock face on the other side."
 	wall_flip.toggled.connect(_on_wall_flip)
 	row.add_child(wall_flip)
+	wall_blocker = CheckBox.new()
+	wall_blocker.text = "Blocker (edge)"
+	wall_blocker.tooltip_text = "Edge walls: block the player, NPCs and animals from both sides (no one-way crossing, no arrows)."
+	wall_blocker.toggled.connect(_on_wall_blocker)
+	row.add_child(wall_blocker)
 	_update_wall_flip_visible()
 
 
@@ -1787,7 +1835,10 @@ func _build_ui() -> void:
 # ------------------------------------------------------------------ helpers
 
 func _terrain_key() -> String:
-	return terrain_keys[maxi(terrain_opt.selected, 0)]
+	var k: String = terrain_keys[maxi(terrain_opt.selected, 0)]
+	if k == "carpet" and carpet_opt != null:
+		return carpet_keys[maxi(carpet_opt.selected, 0)]  # the Carpet entry stands for its chosen type
+	return k
 
 
 func _prop_key() -> String:
@@ -2026,6 +2077,7 @@ func _select(kind: String, idx: int) -> void:
 func _sync_ui() -> void:
 	if sel_label == null:
 		return
+	renderer.set_editor_sel_npc(sel_idx if sel_kind == "npc" else -1)
 	_ui_lock = true
 	file_label.text = "File: %s" % MapData.current_path.get_file()
 	if sel_kind == "":
@@ -2044,9 +2096,14 @@ func _sync_ui() -> void:
 	match sel_kind:
 		"polygon":
 			var ptype: String = data["polygons"][sel_idx]["type"]
-			if not terrain_keys.has(ptype):
+			var pgroup := "carpet" if MapData.is_carpet_variant(ptype) else ptype  # carpet types share one list entry
+			if not terrain_keys.has(pgroup):
 				_set_palette("all")
-			terrain_opt.select(maxi(terrain_keys.find(ptype), 0))
+			terrain_opt.select(maxi(terrain_keys.find(pgroup), 0))
+			if pgroup == "carpet":
+				carpet_opt.select(maxi(carpet_keys.find(ptype), 0))
+				fray_check.set_pressed_no_signal(bool(data["polygons"][sel_idx].get("fray", true)))
+			_update_carpet_row()
 			if ptype == "destination":
 				dest_coins_spin.set_value_no_signal(int(data["polygons"][sel_idx].get("coins", 0)))
 				dest_bounty_check.set_pressed_no_signal(bool(data["polygons"][sel_idx].get("bounties", false)))
@@ -2057,6 +2114,7 @@ func _sync_ui() -> void:
 			wall_width.set_value_no_signal(data["walls"][sel_idx]["width"])
 			wall_style_opt.select(maxi(MapData.WALL_STYLE_ORDER.find(data["walls"][sel_idx].get("style", "wall")), 0))
 			wall_flip.set_pressed_no_signal(bool(data["walls"][sel_idx].get("flip", false)))
+			wall_blocker.set_pressed_no_signal(bool(data["walls"][sel_idx].get("blocker", false)))
 			_update_wall_flip_visible()
 		"prop":
 			var pr: Dictionary = data["props"][sel_idx]
@@ -2258,14 +2316,16 @@ func _set_palette(p: String) -> void:
 		return str(MapData.PROPS[a]["label"]).naturalnocasecmp_to(str(MapData.PROPS[b]["label"])) < 0)
 	terrain_keys.sort_custom(func(a, b) -> bool:
 		return str(MapData.TERRAIN[a]["label"]).naturalnocasecmp_to(str(MapData.TERRAIN[b]["label"])) < 0)
+	terrain_keys = terrain_keys.filter(func(k) -> bool: return not MapData.is_carpet_variant(k))  # picked via the Type dropdown
 	if terrain_keys.has("destination"):  # the objective area goes last, below the A-Z terrain list
 		terrain_keys.erase("destination")
 		terrain_keys.append("destination")
 	terrain_opt.clear()
 	terrain_opt.add_theme_constant_override("icon_max_width", PROP_ICON_PX)
 	for k in terrain_keys:
-		terrain_opt.add_icon_item(_terrain_icon(k), str(MapData.TERRAIN[k]["label"]))
+		terrain_opt.add_icon_item(_terrain_icon("carpet_persian_red" if k == "carpet" else k), str(MapData.TERRAIN[k]["label"]))
 	terrain_opt.select(0)
+	_update_carpet_row()
 	_apply_prop_filter()
 
 
@@ -2348,7 +2408,22 @@ func _on_wall_style(i: int) -> void:
 func _update_wall_flip_visible() -> void:
 	if wall_flip == null:
 		return
-	wall_flip.visible = _wall_style() == "edge"
+	var is_edge := _wall_style() == "edge"
+	var is_cliff := _wall_style() == "cliff"
+	wall_blocker.visible = is_edge
+	wall_flip.visible = is_cliff or (is_edge and not wall_blocker.button_pressed)  # a blocker has no direction
+
+
+func _on_wall_blocker(on: bool) -> void:
+	_update_wall_flip_visible()
+	if _ui_lock or sel_kind != "wall":
+		return  # with nothing selected it just sets the default for the next edge drawn
+	push_undo()
+	if on:
+		data["walls"][sel_idx]["blocker"] = true
+	else:
+		data["walls"][sel_idx].erase("blocker")
+	renderer.rebuild_walls()
 
 
 func _on_wall_flip(on: bool) -> void:
@@ -2372,11 +2447,12 @@ func _set_tool(t: int) -> void:
 	overlay.queue_redraw()
 
 
-func _on_terrain_selected(i: int) -> void:
+func _on_terrain_selected(_i: int) -> void:
+	_update_carpet_row()
 	if _ui_lock or sel_kind != "polygon":
 		return
 	push_undo()
-	data["polygons"][sel_idx]["type"] = terrain_keys[i]
+	data["polygons"][sel_idx]["type"] = _terrain_key()
 	renderer.rebuild_terrain()
 
 
@@ -3104,7 +3180,10 @@ func _finish_path(closed: bool) -> void:
 		if pts.size() < 3:
 			return
 		push_undo()
-		data["polygons"].append(_stamp(MapData.new_poly(_terrain_key(), pts)))
+		var new_poly := MapData.new_poly(_terrain_key(), pts)
+		if MapData.is_carpet(str(new_poly["type"])) and not fray_check.button_pressed:
+			new_poly["fray"] = false
+		data["polygons"].append(_stamp(new_poly))
 		renderer.rebuild_terrain()
 		_select("polygon", data["polygons"].size() - 1)
 	elif cur_tool == Tool.DESTINATION:
@@ -3129,8 +3208,10 @@ func _finish_path(closed: bool) -> void:
 			return
 		push_undo()
 		var new_w := MapData.new_wall(pts, closed and pts.size() >= 3, wall_width.value, _wall_style())
-		if _wall_style() == "edge" and wall_flip.button_pressed:
+		if (_wall_style() == "edge" or _wall_style() == "cliff") and wall_flip.button_pressed:
 			new_w["flip"] = true
+		if _wall_style() == "edge" and wall_blocker.button_pressed:
+			new_w["blocker"] = true
 		data["walls"].append(_stamp(new_w))
 		renderer.rebuild_walls()
 		_select("wall", data["walls"].size() - 1)
@@ -3616,6 +3697,8 @@ func _rotated_item(kind: String, item: Dictionary, c: Vector2, angle: float) -> 
 	match kind:
 		"polygon", "roof", "wall":
 			out["points"] = _rotated_pts(item["points"], c, angle)
+			if kind == "polygon" and MapData.is_carpet(str(item["type"])):
+				out["rot"] = wrapf(float(item.get("rot", 0.0)) + angle, -PI, PI)  # the pattern turns with the rug
 		"npc":
 			out["pos"] = c + (item["pos"] - c).rotated(angle)
 			out["patrol"] = _rotated_pts(item["patrol"], c, angle)
@@ -3890,20 +3973,22 @@ func draw_overlay(o: Node2D) -> void:
 		o.draw_circle(l["pos"], 6.0 / z, Color(1, 0.9, 0.4, 0.9))
 		o.draw_arc(l["pos"], 9.0 / z, 0.0, TAU, 16, Color(0, 0, 0, 0.8), lw)
 	# NPC patrol areas
-	for n in data["npcs"]:
+	for ni in data["npcs"].size():
+		var n: Dictionary = data["npcs"][ni]
 		var patrol: PackedVector2Array = n["patrol"]
-		if patrol.size() < 3 or not _on_level(n):
-			continue
+		if sel_kind != "npc" or sel_idx != ni or patrol.size() < 3 or not _on_level(n):
+			continue  # only the selected NPC shows its patrol area
 		var pcol := Color(0.9, 0.3, 0.3) if n["disposition"] == "hostile" else Color(0.3, 0.85, 0.4)
 		if not Geometry2D.triangulate_polygon(patrol).is_empty():
 			o.draw_colored_polygon(patrol, Color(pcol, 0.14))
 		o.draw_polyline(patrol + PackedVector2Array([patrol[0]]), Color(pcol, 0.8), lw)
 		o.draw_dashed_line(n["pos"], patrol[0], Color(pcol, 0.4), lw, 6.0 / z)
 	# Animal patrol areas
-	for an in data["animals"]:
+	for ai in data["animals"].size():
+		var an: Dictionary = data["animals"][ai]
 		var apatrol: PackedVector2Array = an.get("patrol", PackedVector2Array())
-		if apatrol.size() < 3 or not _on_level(an):
-			continue
+		if sel_kind != "animal" or sel_idx != ai or apatrol.size() < 3 or not _on_level(an):
+			continue  # only the selected animal shows its patrol area
 		var acol := Color(0.9, 0.3, 0.3) if an["disposition"] == "hostile" else Color(0.3, 0.85, 0.4)
 		if not Geometry2D.triangulate_polygon(apatrol).is_empty():
 			o.draw_colored_polygon(apatrol, Color(acol, 0.14))
