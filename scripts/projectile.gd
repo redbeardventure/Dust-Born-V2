@@ -65,6 +65,8 @@ static func fire(parent: Node, weapon: String, from: Vector2, dir: Vector2, by: 
 			p.mod_ids = mod_ids
 			if by is Player and not weed:
 				p.fx = Player.projectile_fx  # chosen on the weapon screen
+			elif not weed and is_instance_valid(by) and by is NpcNode:
+				p.fx = (by as NpcNode).projectile_fx  # chosen per NPC in the map editor
 			# Pellets also vary a little in speed so the pattern spreads out along its path.
 			var v := speed * (randf_range(0.9, 1.1) if p.kind == "pellet" else 1.0)
 			p.velocity = dir.normalized().rotated(fan + randf_range(-spread, spread)) * v

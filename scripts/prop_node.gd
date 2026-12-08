@@ -10,6 +10,7 @@ var seed_v: int = 0
 var loot := "none"
 var hp := 0
 var opened := false
+var stump := false  # a destroyed cactus leaves a low stump (no collision)
 ## Crates and chests can be locked: a key from the map opens them (see unlock()).
 var locked := false
 ## Opened container that held water: the inside is drawn full of water.
@@ -32,6 +33,7 @@ const RING_RADIUS := 22.0  # selection ring around the gun
 var _pickup_live := false  # play-test: pulses in size and can be picked up
 var level := 1  # MapData level this prop is on
 var xp_amount := 0  # "xp" prop in the editor: the amount shown on the box (0 = draw nothing, as in play-test)
+var knocked := false  # a bottle lying on its side instead of standing
 var off_level := false  # hidden from the player's level (set by MapRenderer): can't be targeted or picked up
 var _t := 0.0
 var _smoke_t := 0.0  # drives the drifting smoke animation
@@ -40,6 +42,11 @@ var _smoke_t := 0.0  # drives the drifting smoke animation
 ## Play-test only: the gun floats (eases smaller and back) and is picked up when the player walks over it.
 func make_pickup() -> void:
 	_pickup_live = true
+
+
+## Play-test only: a bottle the player can pick up with E when close (see Player.pick_up_bottle).
+func make_bottle_pickup() -> void:
+	add_to_group("bottles")
 
 
 func _tick_pickup(delta: float) -> void:
@@ -185,11 +192,17 @@ func _draw_padlock() -> void:
 	draw_circle(c + Vector2(0, 1), 1.1, Color("2a1c06"))
 
 
-func take_damage(amount: int, _from: Node) -> void:
+func take_damage(amount: int, _from: Node) -> void:  # _from: the shooter (chips fly away from it)
 	if not is_in_group("breakable") or hp <= 0:
 		return
 	hp = maxi(hp - amount, 0)
 	_hit_flash = 0.15
+	if kind == "cactus" and hp > 0:
+		# Pieces of the cactus break off and fly away from the shooter.
+		var away := Vector2.ZERO
+		if _from is Node2D:
+			away = (global_position - (_from as Node2D).global_position).normalized()
+		PropBurst.spawn(get_tree().current_scene, global_position, scale.x, "cactus", true, away)
 	if hp == 0:
 		_break_apart()
 	queue_redraw()
@@ -200,22 +213,32 @@ func _break_apart() -> void:
 	remove_from_group("containers")
 	remove_from_group("breakable")
 	var scene := get_tree().current_scene
-	PropBurst.spawn(scene, global_position, scale.x)
+	PropBurst.spawn(scene, global_position, scale.x, "cactus" if kind == "cactus" else "barrel")
 	var p := get_tree().get_first_node_in_group("player")
 	if loot == "water" or water_inside:
 		WaterPuddle.spawn(get_parent(), position, scale.x)  # spills and pools where the barrel stood
 	elif Weapons.is_ranged(loot) and p != null and p.has_method("collect_loot"):
-		# A gun found inside goes straight onto the weapon wheel, like opening a crate.
+		# A gun found inside goes straight into the inventory, like opening a crate.
 		p.call("collect_loot", loot)
 		if p.has_signal("notice"):
 			p.emit_signal("notice", "Picked up: %s" % Weapons.label(loot))
 	elif loot != "none":
 		LootDrop.spawn(scene, loot, global_position)
+	if kind == "cactus":
+		# A low stump is left behind: drop the collision and light occluder so it can be walked over.
+		stump = true
+		for ch in get_children():
+			if ch is CollisionObject2D or ch is LightOccluder2D:
+				remove_child(ch)
+				ch.queue_free()
 	if p != null and p.has_method("refresh_nav"):
 		var r := _radius() + 24.0
 		p.call("refresh_nav", Rect2(global_position - Vector2(r, r), Vector2(r, r) * 2.0))
 	defeated.emit(self)
-	queue_free()
+	if stump:
+		queue_redraw()
+	else:
+		queue_free()
 
 
 func _u(v: Vector2) -> Vector2:
@@ -333,7 +356,10 @@ func _draw() -> void:
 		"chimney_smoke":
 			_draw_chimney_smoke(rng)
 		"cactus":
-			_draw_cactus(rng)
+			if stump:
+				_draw_cactus_stump(rng)
+			else:
+				_draw_cactus(rng)
 		"palm":
 			_draw_palm(rng)
 		"pillar":
@@ -1355,12 +1381,48 @@ func _draw_table_top(size: Vector2) -> void:
 
 
 func _draw_bottle() -> void:
+	if knocked:
+		_draw_bottle_on_side()
+		return
 	draw_circle(_u(Vector2(1.5, 2)), 5.0, MapData.shadow_color(0.3))
 	draw_circle(Vector2.ZERO, 5.0, Color("2f6b3c"))
 	draw_circle(Vector2.ZERO, 5.0, Color("12301a"), false, 1.0)
 	draw_circle(Vector2.ZERO, 2.4, Color("0f2416"))  # the neck seen from above
 	draw_circle(Vector2.ZERO, 1.4, Color("8fd0a0"))
 	draw_circle(Vector2(-1.8, -1.8), 1.0, Color(1, 1, 1, 0.5))
+	if is_in_group("bottles"):
+		draw_arc(Vector2.ZERO, 8.0, 0.0, TAU, 20, Color(1.0, 0.92, 0.55, 0.7), 1.0)  # can be picked up (play-test)
+
+
+## A bottle knocked over: lying on its side with the neck pointing along the prop's +x (rotate the
+## prop to turn it), the mouth open and a little glass glint along the body.
+func _draw_bottle_on_side() -> void:
+	var glass := Color("2f6b3c")
+	var edge := Color("12301a")
+	# Shadow under the bottle.
+	var sh := _u(Vector2(1.5, 2.0))  # shadow offset stays down-right in world space
+	draw_circle(Vector2(-5.5, 0) + sh, 4.2, MapData.shadow_color(0.3))
+	draw_rect(Rect2(Vector2(-5.5, -4.0) + sh, Vector2(14, 8)), MapData.shadow_color(0.3))
+	# Body: a rounded barrel (two end caps and a rectangle), then the narrower neck.
+	draw_circle(Vector2(-5.5, 0), 4.2, glass)
+	draw_rect(Rect2(-5.5, -4.2, 8.5, 8.4), glass)
+	draw_rect(Rect2(3.0, -2.0, 5.5, 4.0), glass)
+	draw_line(Vector2(-5.5, -4.2), Vector2(3.0, -4.2), edge, 1.0)
+	draw_line(Vector2(-5.5, 4.2), Vector2(3.0, 4.2), edge, 1.0)
+	draw_arc(Vector2(-5.5, 0), 4.2, PI * 0.5, PI * 1.5, 10, edge, 1.0)
+	draw_line(Vector2(3.0, -4.2), Vector2(3.0, -2.0), edge, 1.0)
+	draw_line(Vector2(3.0, 4.2), Vector2(3.0, 2.0), edge, 1.0)
+	draw_line(Vector2(3.0, -2.0), Vector2(8.5, -2.0), edge, 1.0)
+	draw_line(Vector2(3.0, 2.0), Vector2(8.5, 2.0), edge, 1.0)
+	# Open mouth, label band and a glint.
+	draw_circle(Vector2(8.5, 0), 2.0, Color("0f2416"))
+	draw_circle(Vector2(8.5, 0), 1.0, Color("8fd0a0"))
+	draw_rect(Rect2(-3.0, -4.2, 3.0, 8.4), Color("d9d2c0"))
+	draw_line(Vector2(-3.0, -4.2), Vector2(-3.0, 4.2), edge, 0.8)
+	draw_line(Vector2(0.0, -4.2), Vector2(0.0, 4.2), edge, 0.8)
+	draw_line(Vector2(-8.0, -2.4), Vector2(-4.0, -3.2), Color(1, 1, 1, 0.5), 1.0)
+	if is_in_group("bottles"):
+		draw_arc(Vector2(1.0, 0), 11.0, 0.0, TAU, 24, Color(1.0, 0.92, 0.55, 0.7), 1.0)  # can be picked up (play-test)
 
 
 func _draw_cup() -> void:
@@ -1708,8 +1770,23 @@ func _draw_cactus(rng: RandomNumberGenerator) -> void:
 	_draw_cactus_damage()
 
 
-## Wear shown once a cactus has been shot: it yellows and wilts as its health drops, bullet holes
-## with pale rims and dripping sap appear (a few more with every hit), and it flashes when struck.
+## What is left of a destroyed cactus: a short, ragged green stump with a pale torn top.
+func _draw_cactus_stump(rng: RandomNumberGenerator) -> void:
+	draw_colored_polygon(_blob(9.0, 10, 0.1, rng, _u(Vector2(2, 3))), MapData.shadow_color(0.25))
+	var body := _blob(8.0, 12, 0.18, rng)
+	draw_colored_polygon(body, Color("2f5a22"))
+	draw_colored_polygon(_blob(6.0, 10, 0.2, rng, _u(Vector2(-0.6, -0.8))), Color("3e7a2e"))
+	_outline(body, Color(0.06, 0.14, 0.05, 0.85), 1.5)
+	# Torn top: pale flesh with a darker core and a few spines.
+	draw_colored_polygon(_blob(4.6, 8, 0.25, rng), Color(0.72, 0.85, 0.5))
+	draw_colored_polygon(_blob(2.2, 7, 0.3, rng), Color(0.5, 0.68, 0.32))
+	for i in 6:
+		var a := TAU * float(i) / 6.0 + rng.randf() * 0.4
+		draw_line(Vector2.from_angle(a) * 5.0, Vector2.from_angle(a) * 7.5, Color(0.1, 0.22, 0.08, 0.7), 1.0)
+
+
+## Wear shown once a cactus has been shot: it yellows and wilts as its health drops, torn patches
+## where pieces broke off appear (a few more with every hit), and it flashes when struck.
 ## Uses its own random generator so the cactus itself is drawn exactly as before.
 func _draw_cactus_damage() -> void:
 	var dmg := 0.0
@@ -1728,11 +1805,15 @@ func _draw_cactus_damage() -> void:
 				spot = Vector2.from_angle(wr.randf() * TAU) * wr.randf_range(1.0, 10.0)
 			else:
 				spot = Vector2(signf(wr.randf() - 0.5) * wr.randf_range(8.0, 19.0), wr.randf_range(-3.0, 3.0))
-			var r := wr.randf_range(1.3, 2.1)
-			draw_circle(spot, r + 1.1, Color(0.85, 0.82, 0.5, 0.8))  # torn pale rim
-			draw_circle(spot, r, Color(0.1, 0.07, 0.03, 0.95))  # the hole
-			if i % 2 == 0:
-				draw_line(spot + Vector2(0, r), spot + Vector2(wr.randf_range(-1.0, 1.0), r + wr.randf_range(2.5, 5.0)), Color(0.55, 0.78, 0.4, 0.8), 1.2)  # sap
+			# A chunk has broken off: a jagged torn patch of pale flesh with a darker edge, no hole.
+			var r := wr.randf_range(2.0, 3.4)
+			var patch := PackedVector2Array()
+			for k in 6:
+				patch.append(spot + Vector2.from_angle(TAU * float(k) / 6.0 + wr.randf()) * r * wr.randf_range(0.6, 1.2))
+			draw_colored_polygon(patch, Color(0.72, 0.85, 0.5, 0.95))
+			var edge := PackedVector2Array(patch)
+			edge.append(patch[0])
+			draw_polyline(edge, Color(0.15, 0.3, 0.1, 0.8), 1.0)
 	if _hit_flash > 0.0:
 		draw_circle(Vector2.ZERO, 15.0, Color(1, 0.95, 0.6, _hit_flash * 3.0))
 		for arm_x in [-17.0, 17.0]:

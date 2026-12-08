@@ -111,24 +111,19 @@ func _process(delta: float) -> void:
 				next_turn()
 
 
-## The player may call the fight off only while no enemy is attacking: none of the enemies in the
-## fight has noticed the player (alerted) or can spot them right now.
+## The player may end the fight at any time except mid-run to cover. Ending it resets the combat:
+## enemies forget the player, and if one can still see them the fight starts again from scratch
+## (fresh initiative) on the next frame. With nobody in sight it is back to free movement.
 func can_player_end() -> bool:
-	if not active or _idle_phase or player.is_running():
-		return false
-	for e in order:
-		var npc := _npc_of(e)
-		if npc != null and _is_enemy(npc) and (npc.alerted or npc.can_spot(player, JOIN_RANGE)):
-			return false
-	return true
+	return active and not player.is_running()
 
 
 ## End combat button.
 func player_end_combat() -> void:
 	if can_player_end():
-		# Drop the target too: a targeted hostile in sight would start the fight again next frame.
+		# Drop the target too: a targeted hostile in sight would otherwise restart the fight at once.
 		player.set_target(null)
-		end_combat("You back off - combat over")
+		end_combat("Combat ended")
 
 
 ## End turn button.

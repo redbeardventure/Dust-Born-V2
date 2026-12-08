@@ -19,6 +19,9 @@ const RANGED := {
 	# Dynamite: thrown, not fired. `speed` is how fast the stick flies (px/s), `damage` is dealt at
 	# the centre of the blast and falls off to 40% at its edge (`radius`, px). See ThrownDynamite.
 	"dynamite": {"label": "Dynamite", "shot": "thrown", "speed": 280.0, "damage": 60, "cooldown": 1.0, "range": 5 * TILE, "spread": 0.0, "mag": 1, "reload": 4.0, "radius": 72.0},
+	# Bottle: picked up from the ground (E), one per bottle carried (Player.bottles; mag and ammo
+	# follow that count). Thrown like dynamite, but it just smashes and hurts what it lands on.
+	"bottle": {"label": "Bottle", "shot": "thrown", "speed": 320.0, "damage": 12, "cooldown": 0.8, "range": 5 * TILE, "spread": 0.0, "mag": 1, "reload": 1.0, "radius": 16.0},
 }
 
 ## Image icons for GUI buttons (weapons not listed here use the drawn icon from draw_icon()).
@@ -114,7 +117,7 @@ static func icon_texture(key: String) -> Texture2D:
 
 
 ## Choices offered to the player, in button order.
-const PLAYER_CHOICES := ["pistol", "shotgun", "rifle", "flintlock", "dynamite"]  # no melee for now
+const PLAYER_CHOICES := ["pistol", "shotgun", "rifle", "flintlock", "dynamite", "bottle"]  # no melee for now
 
 
 ## How far off (pixels, either side) a bullet can land at the end of the weapon's range;
@@ -195,6 +198,8 @@ static func length(key: String) -> float:
 			return 16.0
 		"dynamite":
 			return 9.0
+		"bottle":
+			return 8.0
 	return 12.0
 
 
@@ -221,6 +226,13 @@ static func draw_held(ci: CanvasItem, key: String, facing: Vector2, base: Vector
 			var fuse := tip + facing * 3.5 * s + perp * 1.5 * s
 			ci.draw_line(tip, fuse, Color("5a4a2a"), 1.2 * s)
 			ci.draw_circle(fuse, 1.5 * s, Color(1.0, 0.85, 0.35))
+		"bottle":  # green glass bottle: wide body, narrow neck, cork
+			var neck := base.lerp(tip, 0.62)
+			ci.draw_line(base, neck, Color("12301a"), 6.4 * s)
+			ci.draw_line(base, neck, Color("2f6b3c"), 5.0 * s)
+			ci.draw_line(neck, tip, Color("12301a"), 3.4 * s)
+			ci.draw_line(neck, tip, Color("2f6b3c"), 2.2 * s)
+			ci.draw_line(tip, tip + facing * 1.5 * s, Color("8a6034"), 2.4 * s)  # cork
 		_:
 			ci.draw_line(base, tip, Color("d0d4d8"), 2.5 * s)
 

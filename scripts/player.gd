@@ -57,7 +57,7 @@ var keys := 0
 
 
 ## Takes loot straight into the player's hands (used when opening a crate or chest).
-## Gold goes to the purse, keys to the key ring, guns to the weapon wheel. Potions, food, gems
+## Gold goes to the purse, keys to the key ring, guns to the inventory. Potions, food, gems
 ## have no inventory yet, so they are simply taken.
 func collect_loot(kind: String) -> void:
 	match kind:
@@ -78,15 +78,66 @@ func collect_loot(kind: String) -> void:
 signal weapon_picked(key: String)
 
 
-## Walking over a weapon prop: the gun joins the weapon wheel and is taken in hand.
+## Walking over a weapon prop: the gun joins the inventory and is taken in hand.
 func pick_up_weapon(key: String) -> void:
 	if not Weapons.is_ranged(key):
+		return
+	if key == "bottle":
+		add_bottle()  # a bottle on a weapon pickup prop counts like any other bottle
 		return
 	if not owned_weapons.has(key):
 		owned_weapons.append(key)
 	fire_held = false
 	set_weapon(key)
 	weapon_picked.emit(key)
+
+
+## Bottles carried. They show in the inventory as "bottle" while there is at least one; each throw uses one.
+var bottles := 0
+const BOTTLE_PICKUP_RANGE := 30.0  # px from the player to the bottle
+
+
+func add_bottle() -> void:
+	bottles += 1
+	if not owned_weapons.has("bottle"):
+		owned_weapons.append("bottle")
+	var where := "it is in your inventory"
+	if weapon != "bottle" and quick_slot_of("bottle") < 0:
+		# A new bottle goes straight into the first empty quick slot, ready to throw.
+		for i in quick_slots.size():
+			if quick_item(i) == "":
+				quick_slots[i] = "bottle"
+				where = "it is in quick slot %d" % (i + 2)
+				break
+	notice.emit("Picked up a bottle (%d) - %s" % [bottles, where])
+
+
+## The nearest bottle lying within reach on the player's floor, or null.
+func nearest_bottle() -> PropNode:
+	var best: PropNode = null
+	var best_d := BOTTLE_PICKUP_RANGE
+	for n in get_tree().get_nodes_in_group("bottles"):
+		var b := n as PropNode
+		if b == null or b.off_level or b.is_queued_for_deletion() or b.level != MapRenderer.active_level:
+			continue
+		var d := global_position.distance_to(b.global_position)
+		if d <= best_d:
+			best_d = d
+			best = b
+	return best
+
+
+## Picks up the nearest bottle in reach (E). Returns false when there is none.
+func pick_up_bottle() -> bool:
+	if hp <= 0:
+		return false
+	var b := nearest_bottle()
+	if b == null:
+		return false
+	b.remove_from_group("bottles")
+	b.queue_free()
+	add_bottle()
+	return true
 
 
 ## Food carried; the Eat button heals EAT_HEAL hp per piece.
@@ -168,6 +219,8 @@ const FAN_INTERVAL := 0.09  # seconds between the rounds of a fanned volley
 func mag(key: String) -> int:
 	if not Weapons.is_ranged(key):
 		return 0
+	if key == "bottle":
+		return bottles  # always "full": the count shown is just how many you carry
 	return Weapons.mag_size(key) + int(mag_cards.get(key, 0)) * HandCards.SHOTGUN_MAG_STEP + WeaponUpgrades.mag_bonus(upgrades, key)
 
 
@@ -785,15 +838,127 @@ func has_weapon(key: String) -> bool:
 
 
 func set_weapon(key: String) -> void:
-	if not has_weapon(key):
+	if key != "none" and not has_weapon(key):  # fists ("none") are always available
 		return
+	var prev := weapon
 	weapon = key if (key == "none" or Weapons.is_ranged(key)) else "none"
+	if weapon != prev:
+		# An item lives in one slot only: if the new main weapon was in a quick slot, the old one takes its place.
+		for i in quick_slots.size():
+			if quick_slots[i] == weapon:
+				quick_slots[i] = prev if prev != "none" and has_weapon(prev) else ""
 	_reload_left = 0.0  # switching weapons cancels a reload in progress
 	queue_redraw()
 
 
+# ---------------------------------------------------------------- inventory quick slots
+# Slot 1 is the equipped weapon (the Shoot button). Slots 2 and 3 are quick-use buttons beside it:
+# a thrown item (bottle, dynamite) is thrown straight away without changing your main weapon,
+# a gun in a quick slot is swapped into slot 1 (and the old main weapon takes its place).
+
+## Items in quick slots 2 and 3 ("" = empty). Kept per play-test, like owned_weapons.
+var quick_slots: Array = ["", ""]
+var _quick_cd := {}  # thrown item -> seconds until it can be quick-thrown again (dynamite's reload)
+
+
+## The item in quick slot `i` (0 = slot 2, 1 = slot 3), or "" if empty or no longer carried.
+func quick_item(i: int) -> String:
+	var k := str(quick_slots[i])
+	return k if k != "" and k != weapon and has_weapon(k) and Weapons.is_ranged(k) else ""
+
+
+## Which quick slot (0 or 1) holds `key`, or -1.
+func quick_slot_of(key: String) -> int:
+	for i in quick_slots.size():
+		if quick_item(i) == key:
+			return i
+	return -1
+
+
+## Puts `key` in slot `slot` (0 = main weapon, 1 and 2 = quick slots); "" empties a quick slot.
+func assign_quick(slot: int, key: String) -> bool:
+	if slot == 0:
+		if key != "none" and not has_weapon(key):
+			return false
+		set_weapon(key)
+		return true
+	var i := slot - 1
+	if key == "":
+		quick_slots[i] = ""
+		return true
+	if key == "none" or not has_weapon(key) or not Weapons.is_ranged(key):
+		return false
+	if key == weapon:
+		# Moving the main weapon into a quick slot: the main takes what the slot held (fists if it was empty).
+		var old := quick_item(i)
+		quick_slots[i] = ""
+		set_weapon(old if old != "" else "none")
+		quick_slots[i] = key
+		return true
+	var other := 1 - i
+	if quick_slots[other] == key:
+		quick_slots[other] = quick_slots[i]  # the two quick slots swap
+	quick_slots[i] = key
+	return true
+
+
+## Whether the thrown item `key` is ready (a bottle is carried, dynamite has finished its reload).
+func quick_ready(key: String) -> bool:
+	if key == "bottle":
+		return bottles > 0
+	if float(_quick_cd.get(key, 0.0)) > 0.0:
+		return false
+	return int(_ammo.get(key, mag(key))) > 0
+
+
+## Whether quick slot item `key` can be used right now (swapping a gun is always allowed).
+func quick_can_use(key: String) -> bool:
+	if key == "" or hp <= 0 or not Weapons.is_ranged(key):
+		return false
+	if Weapons.RANGED[key]["shot"] != "thrown":
+		return true
+	if not quick_ready(key) or wall_cover:
+		return false
+	if turn_mode and not (my_turn and action_left and is_instance_valid(target)):
+		return false  # a fight: it costs your action and needs a target, like a shot
+	return true
+
+
+## Uses quick slot `i`: throws its item at `aim` (thrown items) or swaps it into the main slot (guns).
+func quick_use(i: int, aim: Vector2) -> bool:
+	var key := quick_item(i)
+	if not quick_can_use(key):
+		return false
+	fire_held = false
+	if Weapons.RANGED[key]["shot"] != "thrown":
+		set_weapon(key)
+		return true
+	var dir := aim - global_position
+	if dir.length() < 1.0:
+		return false
+	facing = dir.normalized()
+	if turn_mode:
+		_spend_action()
+		_clear_path()
+	_since_shot = 0.0
+	_throw_thrown(aim, key)
+	return true
+
+
+## Seconds until the thrown item `key` can be quick-thrown again (0 = ready).
+func quick_cooldown(key: String) -> float:
+	return float(_quick_cd.get(key, 0.0))
+
+
+func _tick_quick(delta: float) -> void:
+	for k in _quick_cd.keys():
+		_quick_cd[k] = maxf(float(_quick_cd[k]) - delta, 0.0)
+
+
 ## Shots left in the current weapon's magazine (each weapon keeps its own count).
 func ammo() -> int:
+	if weapon == "bottle":
+		return bottles  # one bottle per throw, no magazine
 	return int(_ammo.get(weapon, mag(weapon)))
 
 
@@ -827,6 +992,7 @@ func reload() -> void:
 	# Throw out one spent casing per round being reloaded, from the gun (part way along it).
 	if weapon != "flintlock" and weapon != "dynamite":  # no brass: a flintlock's wad leaves with the shot, dynamite is thrown whole
 		_eject_casings(spent)
+	queue_redraw()  # the hand refills at once in turn-based; in real time it waits for the reload
 
 
 func _eject_casings(count: int, gun_weapon: String = "") -> void:
@@ -872,12 +1038,14 @@ func _tick_rifle_eject(delta: float) -> void:
 
 
 func _tick_reload(delta: float) -> void:
+	_tick_quick(delta)
 	if _reload_left <= 0.0:
 		return
 	_reload_left -= delta
 	if _reload_left <= 0.0:
 		_reload_left = 0.0
 		_ammo[weapon] = mag(weapon)
+		queue_redraw()  # a reloaded stick of dynamite reappears in hand
 
 
 ## False when a wall sits between the body and the muzzle (gun poking through a wall);
@@ -1047,8 +1215,8 @@ func _kick_amount() -> float:
 func _release_shot(target: Vector2, dir: Vector2) -> void:
 	if dir.length() < 0.5:
 		return
-	if weapon == "dynamite":
-		_throw_dynamite(target)
+	if Weapons.RANGED[weapon]["shot"] == "thrown":
+		_throw_thrown(target)
 		return
 	if weapon == "shotgun" or weapon == "flintlock":
 		_kick_t = KICK_TIME
@@ -1082,19 +1250,34 @@ func _release_shot(target: Vector2, dir: Vector2) -> void:
 
 
 ## Lobs a stick of dynamite toward `target` (limited to the weapon's range); it explodes where it lands.
-func _throw_dynamite(target: Vector2) -> void:
-	var w: Dictionary = Weapons.RANGED[weapon]
-	var reach := float(w["range"]) * mod_range_mul() * (AIM_RANGE if aimed else 1.0)
+## `key` is the thrown item ("" = the equipped weapon); a quick slot throws its item without equipping it.
+func _throw_thrown(target: Vector2, key: String = "") -> void:
+	if key == "":
+		key = weapon
+	var main := key == weapon  # thrown from the Shoot button rather than from a quick slot
+	var w: Dictionary = Weapons.RANGED[key]
+	var range_mul := WeaponMods.range_mul(WeaponMods.active(mods, key)) * WeaponUpgrades.range_mul(upgrades, key)
+	var reach := float(w["range"]) * range_mul * (AIM_RANGE if aimed and main else 1.0)
 	var to := global_position + (target - global_position).limit_length(reach)
-	var dmg := roundi(float(w["damage"]) * WeaponUpgrades.damage_mul(upgrades, weapon) * card_damage_mul(weapon) \
-			* (AIM_DAMAGE if aimed else 1.0))
-	aimed = false
-	ThrownDynamite.throw(get_tree().current_scene, global_position + facing * 8.0, to, self, dmg, float(w["radius"]), float(w["speed"]))
+	var dmg := roundi(float(w["damage"]) * WeaponUpgrades.damage_mul(upgrades, key) * card_damage_mul(key) \
+			* (AIM_DAMAGE if aimed and main else 1.0))
+	if main:
+		aimed = false
+	ThrownDynamite.throw(get_tree().current_scene, global_position + facing * 8.0, to, self, dmg, float(w["radius"]), float(w["speed"]), key)
 	_alert_shot_at(target)
 	var thrown_at: NpcNode = self.target as NpcNode if is_instance_valid(self.target) else null
 	if thrown_at != null:
 		thrown_at.alerted = true
-	if ammo() <= 0 and not turn_mode:
+	if key == "bottle":
+		# A bottle is used up: when the last one is thrown it leaves the inventory, and if it was in hand the first weapon is taken back.
+		bottles = maxi(bottles - 1, 0)
+		if bottles == 0:
+			owned_weapons.erase("bottle")
+			if main:
+				set_weapon(str(owned_weapons[0]) if not owned_weapons.is_empty() else "none")
+	elif not main:
+		_quick_cd[key] = float(w["reload"]) * WeaponUpgrades.reload_mul(upgrades, key)  # the next one is ready after the reload time
+	elif ammo() <= 0 and not turn_mode:
 		reload()  # in a turn-based fight reloading takes a later turn's action instead
 	queue_redraw()
 
@@ -1465,7 +1648,7 @@ func _draw_arms(under: bool) -> void:
 			if _is_punching(s):
 				hand = _fist_pos(s)
 				hanging = false
-		elif weapon_drawn and Weapons.is_ranged(weapon):
+		elif weapon_drawn and Weapons.is_ranged(weapon) and not _hand_empty():
 			var hold := side * 9.0 + facing * (2.0 - _gun_pull)  # hands follow the gun when it is drawn back
 			if s > 0.0:
 				hand = hold
@@ -2414,7 +2597,7 @@ func _draw_reticle() -> void:
 
 ## Projectile look chosen on the weapon screen (a ProjectileFx style id; "" = normal bullet). Static so it
 ## is kept between play-tests. Debug for now: every style is selectable.
-static var projectile_fx := ""
+static var projectile_fx := "maw"  # Blood Maw by default
 const PUSH_SPEED := 120.0   # px/s a bullet shoves the player at first (about 12 px in all)
 const PUSH_DECAY := 600.0   # px/s^2 the shove slows by
 var _bullet_push := Vector2.ZERO
@@ -2553,6 +2736,8 @@ func _draw() -> void:
 			_draw_fists()
 	elif _revolver != null and weapon == "pistol":
 		pass  # the revolver is the animated sprite from weapons.tscn (see _sync_revolver)
+	elif _hand_empty():
+		pass  # the stick is thrown: nothing in hand until the next one is ready
 	elif weapon_drawn:
 		var hold := facing.orthogonal() * 9.0 + facing * 2.0
 		# _gun_pull draws the gun back (like the recoil kick) when a body is right in front of it.
@@ -2657,9 +2842,15 @@ var _hat_layer: Node2D
 
 
 ## Put-away gun: a revolver in a holster on the right hip, long guns slung across the back.
+## True while the player holds dynamite but has thrown it: the hand is empty until the reload
+## (the next stick coming out) is done.
+func _hand_empty() -> bool:
+	return weapon == "dynamite" and ammo() <= 0
+
+
 func _draw_holstered() -> void:
-	if not Weapons.is_ranged(weapon):
-		return
+	if not Weapons.is_ranged(weapon) or Weapons.RANGED[weapon]["shot"] == "thrown":
+		return  # thrown weapons (dynamite, bottles) are carried, not holstered
 	var right := facing.orthogonal()
 	if weapon == "pistol":
 		var hip := right * 6.5 - facing * 1.5

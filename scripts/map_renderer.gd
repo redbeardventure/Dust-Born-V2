@@ -340,6 +340,21 @@ func _lifted_upper_key() -> String:
 	return key
 
 
+## Play-test: leaves a loose knocked-over bottle on the ground (a thrown one that didn't break).
+## It is not part of the map data, so it is gone when the props are rebuilt. `rot` points its neck.
+func drop_bottle(pos: Vector2, rot: float, on_level: int) -> PropNode:
+	var node := PropNode.new()
+	node.kind = "bottle"
+	node.knocked = true
+	node.level = on_level
+	node.position = pos
+	node.rotation = rot
+	node.make_bottle_pickup()
+	_props.add_child(node)
+	_reg(node, "prop", on_level, pos)
+	return node
+
+
 ## Remembers `n` (a node built from data on `level` around `c`) so _apply_levels can show / hide it.
 func _reg(n: Node, kind: String, level: int, c: Vector2, indoor: bool = false) -> void:
 	_lv.append({"n": n, "kind": kind, "level": level, "c": c, "body": false, "layer": 0, "indoor": indoor})
@@ -1522,6 +1537,9 @@ func rebuild_props() -> void:
 			node.loot = str(pr.get("loot", "pistol"))  # the gun shown (editor and game)
 			if physics_enabled:
 				node.make_pickup()
+		node.knocked = bool(pr.get("knocked", false))
+		if physics_enabled and pr["type"] == "bottle":
+			node.make_bottle_pickup()  # E picks it up and puts it in the inventory
 		if pr["type"] == MapData.XP_PROP:
 			var xp_amt := maxi(int(pr.get("xp", MapData.XP_PROP_DEFAULT)), 1)
 			if physics_enabled:
@@ -1684,6 +1702,7 @@ func rebuild_npcs() -> void:
 		node.loot = str(n.get("loot", "none"))
 		node.patrol = n["patrol"]
 		node.head = int(n.get("head", -1))
+		node.projectile_fx = str(n.get("fx", MapData.DEFAULT_NPC_FX))
 		node.bounty = bool(n.get("bounty", false))
 		node.call_help = bool(n.get("call_help", false))
 		node.guard = bool(n.get("guard", false))

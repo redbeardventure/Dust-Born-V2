@@ -23,9 +23,12 @@ var _action_panel: PanelContainer  # Skip turn / End combat; only shown in comba
 var _minimap: Control
 var _reload_frame: Control  # gold border around the screen while reloading
 var _top_col: VBoxContainer  # Start combat / Untarget, beside the weapon button
-var weapon_btn: Button
+var weapon_btn: Button  # the Inventory button (shows the equipped weapon)
 var weapon_icon: Control
-var _wheel_layer: CanvasLayer
+var _inventory: InventoryPopup  # the inventory screen, while it is up
+var shoot_icon: Control  # crosshair, equipped weapon and slot number drawn on the Shoot button
+var quick_btns: Array = []  # quick slots 2 and 3: round buttons beside the Shoot button
+var quick_icons: Array = []  # the Control drawing each quick button's item
 var untarget_btn: Button
 var next_target_btn: Button
 var fight_btn: Button
@@ -101,8 +104,8 @@ func _process(delta: float) -> void:
 		end_combat_btn.visible = combat != null and combat.active
 		var can_end := combat != null and combat.can_player_end()
 		end_combat_btn.disabled = not can_end
-		end_combat_btn.tooltip_text = "Leave combat (nobody is attacking you)" if can_end \
-				else "Can't leave while an enemy is attacking you"
+		end_combat_btn.tooltip_text = "End combat and restart it (free movement if no enemy sees you)" if can_end \
+				else "Wait until you reach cover"
 	if skip_btn != null:
 		skip_btn.visible = combat != null and combat.active
 		if _action_panel != null:
@@ -114,7 +117,21 @@ func _process(delta: float) -> void:
 		untarget_btn.disabled = not (is_instance_valid(player.target) or is_instance_valid(player.interact))
 	if weapon_icon != null:
 		weapon_icon.queue_redraw()  # follows the equipped weapon
-		weapon_btn.tooltip_text = "%s\nClick to change weapon" % Weapons.tooltip(Player.weapon)
+		weapon_btn.tooltip_text = "Inventory (I)\nEquipped: %s" % Weapons.tooltip(Player.weapon)
+	if shoot_icon != null:
+		shoot_icon.queue_redraw()
+	for i in quick_btns.size():
+		var qb: Button = quick_btns[i]
+		var qk: String = player.quick_item(i)
+		qb.disabled = qk != "" and not player.quick_can_use(qk)
+		(quick_icons[i] as Control).queue_redraw()
+		if qk == "":
+			qb.tooltip_text = "Quick slot %d (empty): open the inventory to put an item here" % (i + 2)
+		elif not Weapons.is_ranged(qk) or Weapons.RANGED[qk]["shot"] != "thrown":
+			qb.tooltip_text = "Quick slot %d: swap to the %s (key %d)" % [i + 2, Weapons.label(qk), i + 2]
+		else:
+			qb.tooltip_text = "Quick slot %d: throw the %s (key %d)%s" % [i + 2, Weapons.label(qk), i + 2,
+					"" if not qb.disabled else ("\nNot ready" if not player.quick_ready(qk) else "\nTarget something first" if player.turn_mode and not is_instance_valid(player.target) else "\nCan't throw now")]
 	if shoot_btn != null:
 		var my_go := not player.turn_mode or (player.my_turn and player.action_left)
 		var fists := Player.weapon == "none"
@@ -278,6 +295,7 @@ func _update_door_buttons(door: OpeningNode) -> void:
 	eat_btn.visible = player.food > 0
 	eat_btn.text = "Eat\nx%d" % player.food
 	eat_btn.disabled = player.hp >= Player.MAX_HP or (player.turn_mode and not player.my_turn)
+	door_buttons["Pickup"].visible = player.hp > 0 and player.nearest_bottle() != null
 
 
 ## The chest, crate or barrel the Open button acts on: the targeted one if the player is next to
@@ -375,10 +393,21 @@ func _draw_ammo_icons() -> void:
 	var c := ammo_icons
 	# Drawn on a small design grid, then scaled up and centred in the box above the Shoot button.
 	var content_w := 22.0 if w == "pistol" else float(mag) * 15.0 - 3.0 if w == "flintlock" else float(mag) * ((7.0 if w == "shotgun" else 5.0) + 3.0) - 3.0
-	if w == "dynamite":
+	if w == "dynamite" or w == "bottle":
 		content_w = float(mag) * 13.0 - 3.0
 	var origin := Vector2((c.size.x - content_w * AMMO_SCALE) * 0.5, (c.size.y - 22.0 * AMMO_SCALE) * 0.5)
 	c.draw_set_transform(origin, 0.0, Vector2(AMMO_SCALE, AMMO_SCALE))
+	if w == "bottle":
+		# One green bottle per bottle carried.
+		for i in mag:
+			var x := float(i) * 13.0
+			c.draw_rect(Rect2(x, 9, 10, 12), Color("2f6b3c"))  # body
+			c.draw_rect(Rect2(x, 9, 10, 12), Color("12301a"), false, 1.0)
+			c.draw_rect(Rect2(x + 3, 3, 4, 7), Color("2f6b3c"))  # neck
+			c.draw_rect(Rect2(x + 3, 1, 4, 3), Color("8a6034"))  # cork
+			c.draw_rect(Rect2(x + 2, 11, 2, 6), Color(1, 1, 1, 0.4))  # glint
+		c.draw_set_transform_matrix(Transform2D.IDENTITY)
+		return
 	if w == "dynamite":
 		# Sticks standing in a row: red with a paper band and a fuse; an empty slot is a dark outline.
 		for i in mag:
@@ -626,8 +655,8 @@ func _build_joystick(layer: CanvasLayer) -> void:
 	layer.add_child(stick)
 
 
-## Weapon HUD: one button at the bottom right showing the equipped weapon (fists at the start).
-## Clicking it opens the weapon wheel, which pauses the game.
+## Inventory button at the top right, showing the equipped weapon (fists at the start).
+## Clicking it (or pressing I) opens the inventory, which pauses the game.
 func _build_weapon_bar(layer: CanvasLayer) -> void:
 	var panel := PanelContainer.new()
 	layer.add_child(panel)
@@ -640,7 +669,7 @@ func _build_weapon_bar(layer: CanvasLayer) -> void:
 	weapon_btn = Button.new()
 	weapon_btn.focus_mode = Control.FOCUS_NONE  # keep keys for walking / shooting
 	weapon_btn.custom_minimum_size = Vector2(96, 96)
-	weapon_btn.pressed.connect(_open_weapon_wheel)
+	weapon_btn.pressed.connect(_open_inventory)
 	row.add_child(weapon_btn)
 	row.add_child(_build_projectile_button(layer))
 	row.add_child(_top_col)
@@ -650,7 +679,7 @@ func _build_weapon_bar(layer: CanvasLayer) -> void:
 	weapon_icon.draw.connect(func() -> void:
 		Weapons.draw_icon_at(weapon_icon, Player.weapon, weapon_icon.size * 0.5 - Vector2(0, 6), 62.0)
 		var f := ThemeDB.fallback_font
-		weapon_icon.draw_string(f, Vector2(0, weapon_icon.size.y - 6), Weapons.label(Player.weapon), HORIZONTAL_ALIGNMENT_CENTER, weapon_icon.size.x, 13, Color(1, 1, 1, 0.9)))
+		weapon_icon.draw_string(f, Vector2(0, weapon_icon.size.y - 6), "Inventory", HORIZONTAL_ALIGNMENT_CENTER, weapon_icon.size.x, 13, Color(1, 1, 1, 0.9)))
 	weapon_btn.add_child(weapon_icon)
 	# Top-right, just left of the minimap.
 	panel.anchor_left = 1.0
@@ -762,36 +791,28 @@ func _door_on_roof(p: Vector2, pts: PackedVector2Array) -> bool:
 
 
 ## Opens the radial weapon picker over the game and pauses everything until it is closed.
-func _open_weapon_wheel() -> void:
-	if _game_over or _wheel_layer != null:
+func _open_inventory() -> void:
+	if _game_over or _inventory != null or _hand_popup != null:
 		return
 	player.fire_held = false
-	_wheel_layer = CanvasLayer.new()
-	_wheel_layer.layer = 20
-	_wheel_layer.process_mode = Node.PROCESS_MODE_ALWAYS  # stays clickable while paused
-	add_child(_wheel_layer)
-	var wheel := WeaponWheel.new()
-	_wheel_layer.add_child(wheel)
-	wheel.setup(player, Weapons.PLAYER_CHOICES)
-	wheel.chosen.connect(func(key: String) -> void:
-		player.set_weapon(key)
-		_close_weapon_wheel())
-	wheel.closed.connect(_close_weapon_wheel)
-	wheel.info_requested.connect(func(key: String) -> void:
-		wheel.info_open = true  # the specs card sits over the wheel; the game stays paused
-		NewWeaponPopup.show_for(self, key, true).closed.connect(func() -> void:
-			if is_instance_valid(wheel):
-				wheel.info_open = false))
+	_inventory = InventoryPopup.show_for(self, player)
+	_inventory.closed.connect(func() -> void:
+		_inventory = null
+		if not _game_over:
+			get_tree().paused = false)
 	get_tree().paused = true
 
 
-func _close_weapon_wheel() -> void:
-	if _wheel_layer == null:
+## A quick slot button (or its 2 / 3 key): throws the slot's item at the target (else straight
+## ahead), or swaps a gun into the main slot. An empty slot opens the inventory to fill it.
+func _on_quick_pressed(i: int) -> void:
+	if _game_over or get_tree().paused:
 		return
-	_wheel_layer.queue_free()
-	_wheel_layer = null
-	if not _game_over:
-		get_tree().paused = false
+	if player.quick_item(i) == "":
+		_open_inventory()
+		return
+	var aim: Vector2 = player.target.global_position if is_instance_valid(player.target) else player.global_position + player.facing * 100.0
+	player.quick_use(i, aim)
 
 
 ## A gun was picked up off the ground: pause and show its stats until the player continues.
@@ -1060,9 +1081,35 @@ func _round_combat_button(text: String, font_col: Color) -> Button:
 	return b
 
 
+## Draws quick slot `i` (0 = slot 2, 1 = slot 3) on its round button: the item, its count or reload
+## progress, and the slot number. An empty slot shows a faint plus.
+func _draw_quick_icon(ic: Control, i: int) -> void:
+	var f := ThemeDB.fallback_font
+	var c := ic.size * 0.5
+	var key: String = player.quick_item(i)
+	var dim := 1.0
+	if key == "":
+		ic.draw_string(f, Vector2(0, c.y + 9.0), "+", HORIZONTAL_ALIGNMENT_CENTER, ic.size.x, 28, Color(1, 1, 1, 0.3))
+	else:
+		var qb: Button = quick_btns[i]
+		dim = 0.4 if qb.disabled else 1.0
+		var ready_frac := 1.0
+		if Weapons.RANGED[key]["shot"] == "thrown" and key != "bottle":
+			var total := float(Weapons.RANGED[key]["reload"]) * WeaponUpgrades.reload_mul(player.upgrades, key)
+			ready_frac = 1.0 - clampf(player.quick_cooldown(key) / maxf(total, 0.01), 0.0, 1.0)
+		Weapons.draw_icon_at(ic, key, c + Vector2(0, -3), 36.0)
+		if dim < 1.0:
+			ic.draw_circle(c, DOOR_BTN * 0.5 - 4.0, Color(0, 0, 0, 0.35))  # greyed out while not usable
+		if ready_frac < 1.0:
+			ic.draw_arc(c, DOOR_BTN * 0.5 - 5.0, -PI * 0.5, -PI * 0.5 + TAU * ready_frac, 32, Color(1.0, 0.82, 0.3), 3.0)  # reload progress
+		if key == "bottle":
+			ic.draw_string(f, Vector2(0, ic.size.y - 9.0), "x%d" % player.bottles, HORIZONTAL_ALIGNMENT_CENTER, ic.size.x, 13, Color(1, 1, 1, 0.95))
+	ic.draw_string(f, Vector2(ic.size.x * 0.5 - 4.0, 16.0), str(i + 2), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.82, 0.3, 0.9))
+
+
 ## Puts a round button on the circle around the Shoot button, at `angle` degrees (0 = right, 90 = down).
-func _place_round_button(b: Button, angle: float, shoot_c: Vector2) -> void:
-	var centre: Vector2 = shoot_c + Vector2.from_angle(deg_to_rad(angle)) * (70.0 + DOOR_BTN * 0.5 + 8.0)
+func _place_round_button(b: Button, angle: float, shoot_c: Vector2, ring: float = -1.0) -> void:
+	var centre: Vector2 = shoot_c + Vector2.from_angle(deg_to_rad(angle)) * (ring if ring > 0.0 else 70.0 + DOOR_BTN * 0.5 + 8.0)
 	b.anchor_left = 1.0
 	b.anchor_right = 1.0
 	b.anchor_top = 1.0
@@ -1075,7 +1122,7 @@ func _place_round_button(b: Button, angle: float, shoot_c: Vector2) -> void:
 
 ## Opens the deck: the cards turn face up over the paused game until it is closed.
 func _open_hand() -> void:
-	if _game_over or _wheel_layer != null or _hand_popup != null or player.hand.is_empty():
+	if _game_over or _inventory != null or _hand_popup != null or player.hand.is_empty():
 		return
 	player.fire_held = false
 	_hand_popup = HandPopup.new()
@@ -1183,7 +1230,7 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 	_action_panel = panel
 	# Open / Kick / Close: round buttons fanned out to the left of the Shoot circle.
 	# [label, kick?, only, angle in degrees (0 = right, 90 = down)]
-	var defs := [["Open", false, "open", 210.0], ["Kick", true, "", 165.0], ["Eat", false, "", 235.0, 160.0]]
+	var defs := [["Open", false, "open", 210.0], ["Kick", true, "", 165.0], ["Eat", false, "", 235.0, 160.0], ["Pickup", false, "", 90.0]]
 	var shoot_c := Vector2(-(STICK_MARGIN_X + 80.0), -(STICK_MARGIN_Y + 80.0))  # Shoot circle centre, from the bottom-right corner
 	for d in defs:
 		var b := Button.new()
@@ -1196,6 +1243,9 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 		if d[0] == "Eat":
 			b.pressed.connect(func() -> void: player.eat())
 			b.tooltip_text = "Eat food: heal 25 HP"
+		elif d[0] == "Pickup":
+			b.pressed.connect(func() -> void: player.pick_up_bottle())
+			b.tooltip_text = "Pick up the bottle"
 		else:
 			b.pressed.connect(_use_door.bind(d[1], d[2]))
 		b.visible = false  # shown by _update_door_buttons() when a matching door is near (Eat: when carrying food)
@@ -1232,7 +1282,7 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 	ammo_icons.anchor_bottom = 1.0
 	ammo_icons.offset_left = -(STICK_MARGIN_X + 120.0)  # 30 px right of the Shoot circle's centre line
 	ammo_icons.offset_right = -(STICK_MARGIN_X - 20.0)
-	ammo_icons.offset_bottom = -(STICK_MARGIN_Y + 150.0 + 4.0)
+	ammo_icons.offset_bottom = -(STICK_MARGIN_Y + 150.0 + 4.0 + 80.0)  # above the two quick slot buttons
 	ammo_icons.offset_top = ammo_icons.offset_bottom - ammo_h
 	shoot_btn = Button.new()
 	shoot_btn.focus_mode = Control.FOCUS_NONE
@@ -1248,7 +1298,11 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 		target_icon.draw_arc(c, 11.0, 0.0, TAU, 32, tint, 2.5, true)
 		target_icon.draw_circle(c, 3.0, tint)
 		for dir in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:  # ticks crossing the outer ring
-			target_icon.draw_line(c + dir * 19.0, c + dir * 32.0, tint, 3.0))
+			target_icon.draw_line(c + dir * 19.0, c + dir * 32.0, tint, 3.0)
+		# Quick slot 1: the equipped weapon sits under the crosshair, with the slot number.
+		Weapons.draw_icon_at(target_icon, Player.weapon, c + Vector2(0, 51), 28.0)
+		target_icon.draw_string(ThemeDB.fallback_font, Vector2(c.x - 46.0, c.y - 34.0), "1", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, tint))
+	shoot_icon = target_icon
 	shoot_btn.add_child(target_icon)
 	shoot_btn.draw.connect(target_icon.queue_redraw)  # follows the enabled / disabled look
 	shoot_btn.add_theme_font_size_override("font_size", 24)
@@ -1276,6 +1330,28 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 	shoot_btn.offset_bottom = -(STICK_MARGIN_Y + 10.0)
 	shoot_btn.offset_top = shoot_btn.offset_bottom - 140.0
 
+	# Quick slots 2 and 3: round buttons above the Shoot circle. They show the item put there from the
+	# inventory; a tap uses it. [angle, ring]
+	var quick_defs := [[272.0, 112.0], [322.0, 120.0]]
+	for i in quick_defs.size():
+		var qb := Button.new()
+		qb.focus_mode = Control.FOCUS_NONE
+		for st in ["normal", "hover", "pressed", "disabled"]:
+			var fill := Color(0.18, 0.14, 0.08, 0.7) if st != "pressed" else Color(0.5, 0.38, 0.15, 0.85)
+			if st == "disabled":
+				fill = Color(0.1, 0.1, 0.1, 0.45)
+			qb.add_theme_stylebox_override(st, _round_style(fill, DOOR_BTN / 2.0, Color(0.9, 0.78, 0.4, 0.85 if st != "disabled" else 0.35)))
+		var qi := Control.new()
+		qi.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		qi.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		qi.draw.connect(_draw_quick_icon.bind(qi, i))
+		qb.add_child(qi)
+		qb.pressed.connect(_on_quick_pressed.bind(i))
+		layer.add_child(qb)
+		_place_round_button(qb, float(quick_defs[i][0]), shoot_c, float(quick_defs[i][1]))
+		quick_btns.append(qb)
+		quick_icons.append(qi)
+
 	# Skip turn: shown only in combat; gives up whatever is left of your turn.
 	# Round buttons below the Shoot circle, like the door buttons beside it.
 	skip_btn = _round_combat_button("Skip\nturn", Color(0.7, 0.85, 1.0))
@@ -1285,7 +1361,7 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 		combat.end_player_turn())
 	layer.add_child(skip_btn)
 	_place_round_button(skip_btn, 120.0, shoot_c)
-	# End combat: shown only in combat; usable only while no enemy is attacking you.
+	# End combat: shown only in combat; resets the fight (usable any time except while running to cover).
 	end_combat_btn = _round_combat_button("End\ncombat", Color(0.75, 1.0, 0.75))
 	end_combat_btn.pressed.connect(func() -> void:
 		player.fire_held = false
@@ -1568,6 +1644,14 @@ func _build_hat_picker(layer: CanvasLayer) -> void:
 	box.add_child(close)
 
 
+## True when the screen point is on one of the quick slot buttons.
+func _on_quick_button(pos: Vector2) -> bool:
+	for b in quick_btns:
+		if (b as Button).get_global_rect().has_point(pos):
+			return true
+	return false
+
+
 var _shoot_touch := -1  # finger index holding the Shoot button (-1 = none)
 var _pinch_fingers := {}  # finger index -> screen position, for fingers free to pinch
 
@@ -1582,7 +1666,8 @@ func _pinch_input(event: InputEvent) -> void:
 		if not touch.pressed:
 			_pinch_fingers.erase(touch.index)
 		elif not (stick != null and stick.get_global_rect().has_point(touch.position)) \
-				and not (shoot_btn != null and shoot_btn.get_global_rect().has_point(touch.position)):
+				and not (shoot_btn != null and shoot_btn.get_global_rect().has_point(touch.position)) \
+				and not _on_quick_button(touch.position):
 			_pinch_fingers[touch.index] = touch.position
 		return
 	var drag := event as InputEventScreenDrag
@@ -1613,7 +1698,7 @@ func _input(event: InputEvent) -> void:
 			_shoot_touch = touch.index
 			shoot_btn.button_down.emit()  # same as pressing it with the mouse
 		else:
-			for b in door_buttons.values():
+			for b in door_buttons.values() + quick_btns:
 				if b.visible and not b.disabled and b.get_global_rect().has_point(touch.position):
 					b.pressed.emit()
 					break
@@ -1631,7 +1716,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				NpcNode.show_fov = not NpcNode.show_fov
 				for n in get_tree().get_nodes_in_group("npcs"):
 					(n as Node2D).queue_redraw()
+			KEY_I:
+				_open_inventory()
+			KEY_2:
+				_on_quick_pressed(0)  # quick slot 2
+			KEY_3:
+				_on_quick_pressed(1)  # quick slot 3
 			KEY_E:
-				_use_door(false)
+				if not player.pick_up_bottle():  # a bottle in reach is taken first, else E works a door
+					_use_door(false)
 			KEY_K:
 				_use_door(true)

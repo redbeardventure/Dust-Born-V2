@@ -1,7 +1,7 @@
 class_name NewWeaponPopup
 extends CanvasLayer
 ## Full-screen weapon customization screen, shown (with the game paused) when the player picks up a
-## gun or opens a weapon's specs from the weapon wheel. Layout: the weapon in the middle with
+## gun or opens a weapon's specs from the inventory. Layout: the weapon in the middle with
 ## upgrade slots around it (Damage, Reload, Shot delay are bought with XP; Magazine is info only),
 ## and a stats panel on the right. Stat bars compare the weapon with the best of every weapon in
 ## Weapons.RANGED; the accent-coloured part of a bar is what upgrades have added.
@@ -115,13 +115,34 @@ func _build() -> void:
 	_close_btn.custom_minimum_size = Vector2(120, 36)
 	_close_btn.pressed.connect(_close)
 	foot.add_child(_close_btn)
-	var hint := _label("" if _info_only else "Now in your hands. Switch weapons any time from the weapon wheel.", 12, DIM)
+	var tree_btn := Button.new()
+	tree_btn.text = "Upgrade Tree"
+	tree_btn.custom_minimum_size = Vector2(140, 36)
+	tree_btn.disabled = player == null or not "upgrades" in player
+	tree_btn.pressed.connect(_open_tree)
+	foot.add_child(tree_btn)
+	var hint := _label("" if _info_only else "Now in your hands. Switch weapons any time from the inventory (I).", 12, DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	foot.add_child(hint)
 	var xp := _label("%d XP" % int(player.get("xp")) if player != null and "xp" in player else "", 26, XP_COLOR)
 	foot.add_child(xp)
 	_close_btn.grab_focus.call_deferred()  # Space / Enter also close
+
+	# Close X in the top right corner (drawn last, so it sits above everything else).
+	var x_btn := Button.new()
+	x_btn.text = "X"
+	x_btn.focus_mode = Control.FOCUS_NONE
+	x_btn.tooltip_text = "Close"
+	x_btn.add_theme_font_size_override("font_size", 20)
+	x_btn.custom_minimum_size = Vector2(40, 40)
+	x_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	x_btn.offset_left = -52.0
+	x_btn.offset_right = -12.0
+	x_btn.offset_top = 12.0
+	x_btn.offset_bottom = 52.0
+	x_btn.pressed.connect(_close)
+	_root.add_child(x_btn)
 
 
 ## The weapon picture with the upgrade slots around it, joined to the weapon by thin lines.
@@ -434,6 +455,11 @@ func _best(stat: String, high: bool) -> float:
 			v *= 1.0 + WeaponUpgrades.MAX_LEVEL * 0.1  # leave headroom so upgraded bars don't all cap at full
 		best = maxf(best, v) if high else minf(best, v)
 	return maxf(best, 0.001)
+
+
+## Opens the weapon's upgrade tree; the stats here refresh when it closes.
+func _open_tree() -> void:
+	WeaponTreeScreen.show_for(self, _key).closed.connect(_build)
 
 
 func _close() -> void:

@@ -11,6 +11,7 @@ const EDGE_DAMAGE := 0.4    # share of the damage dealt at the very edge of the 
 const WALL_STOP := 6.0      # px short of a wall the stick drops
 const EXPLOSION_SIZE_PX := 64.0  # blast radius that matches Explosion size 1.0 visually
 
+var kind := "dynamite"
 var from := Vector2.ZERO
 var to := Vector2.ZERO
 var thrower: Node = null
@@ -22,11 +23,24 @@ var _t := 0.0
 var _flight := MIN_FLIGHT
 var _spin := 0.0
 var _spin_rate := 0.0
+# Bottle only: it never explodes. Once down it bounces along the ground (phase 1) and comes to rest
+# as a knocked-over bottle, or smashes on impact (BREAK_CHANCE) if it hit something.
+const BREAK_CHANCE := 0.25   # chance a bottle that hit something breaks
+const ROLL_DIST := 30.0      # px a bottle that hit nothing bounces on, in its direction of travel
+const BOUNCE_OFF_DIST := 24.0  # px a bottle that hit something bounces back
+var _phase := 0              # 0 = flying, 1 = bottle bouncing along the ground
+var _hit_wall := false       # the throw was stopped by a wall
+var _bounce: Array = []      # hops still to play: [{to, dur, h}]
+var _hop_from := Vector2.ZERO
+var _hop_t := 0.0
+var _hop_h := 0.0            # current hop height in px
 
 
 ## Throws a stick from `from` toward `to` (already limited to the throw range by the caller).
-static func throw(parent: Node, start: Vector2, end: Vector2, by: Node, dmg: int, blast_radius: float, throw_speed: float) -> ThrownDynamite:
+## `kind` is "dynamite" (explodes) or "bottle" (smashes into glass).
+static func throw(parent: Node, start: Vector2, end: Vector2, by: Node, dmg: int, blast_radius: float, throw_speed: float, throw_kind: String = "dynamite") -> ThrownDynamite:
 	var d := ThrownDynamite.new()
+	d.kind = throw_kind
 	d.from = start
 	d.to = end
 	d.thrower = by
@@ -47,6 +61,7 @@ func _ready() -> void:
 	q.exclude = _combatant_rids()
 	var hit := space.intersect_ray(q)
 	if not hit.is_empty():
+		_hit_wall = true
 		var back := (from - to).normalized()
 		var p: Vector2 = hit["position"]
 		to = p + back * WALL_STOP
@@ -55,12 +70,13 @@ func _ready() -> void:
 	_flight = maxf(from.distance_to(to) / maxf(speed, 1.0), MIN_FLIGHT)
 	_spin_rate = randf_range(9.0, 14.0) * (1.0 if randf() < 0.5 else -1.0)
 	# The fuse spark lights the ground a little as it flies.
-	var light := PointLight2D.new()
-	light.texture = MapRenderer.light_texture()
-	light.texture_scale = 0.35
-	light.color = Color(1.0, 0.7, 0.3)
-	light.energy = 0.8
-	add_child(light)
+	if kind == "dynamite":
+		var light := PointLight2D.new()
+		light.texture = MapRenderer.light_texture()
+		light.texture_scale = 0.35
+		light.color = Color(1.0, 0.7, 0.3)
+		light.energy = 0.8
+		add_child(light)
 
 
 func _combatant_rids() -> Array[RID]:
@@ -73,23 +89,96 @@ func _combatant_rids() -> Array[RID]:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _phase == 1:
+		_tick_bounce(delta)
+		return
 	var k := minf(_t / _flight, 1.0)
 	position = from.lerp(to, k)
 	_spin += _spin_rate * delta
 	if k >= 1.0:
-		_explode()
+		if kind == "bottle":
+			_land_bottle()
+		else:
+			_explode()
 		return
 	queue_redraw()
 
 
+## The bottle has come down. Whatever it landed on is hurt either way. Then: if it hit something it
+## breaks (BREAK_CHANCE) or bounces back off it; if it hit nothing it never breaks, it just
+## bounces on a couple of times and settles as a knocked-over bottle.
+func _land_bottle() -> void:
+	var at := global_position
+	var hits := _apply_damage(at)
+	var dir := (to - from).normalized() if from.distance_to(to) > 1.0 else Vector2.RIGHT
+	var travel := ROLL_DIST
+	if hits > 0 or _hit_wall:
+		if randf() < BREAK_CHANCE:
+			GlassShatter.spawn(get_parent(), at)
+			queue_free()
+			return
+		dir = -dir  # bounces off what it hit
+		travel = BOUNCE_OFF_DIST
+	# Don't bounce through a wall.
+	var rest := at + dir * travel
+	var q := PhysicsRayQueryParameters2D.create(at, rest + dir * 4.0, Projectile.WORLD_MASK)
+	q.exclude = _combatant_rids()
+	var wall := get_world_2d().direct_space_state.intersect_ray(q)
+	if not wall.is_empty():
+		rest = (wall["position"] as Vector2) - dir * 5.0
+		if (rest - at).dot(dir) < 0.0:
+			rest = at
+	_bounce = [{"to": at.lerp(rest, 0.65), "dur": 0.26, "h": 9.0}, {"to": rest, "dur": 0.18, "h": 4.0}]
+	_phase = 1
+	_hop_from = at
+	_hop_t = 0.0
+
+
+func _tick_bounce(delta: float) -> void:
+	_spin += _spin_rate * delta
+	_spin_rate *= pow(0.05, delta)  # the tumble dies away
+	var hop: Dictionary = _bounce[0]
+	_hop_t += delta
+	var k := minf(_hop_t / float(hop["dur"]), 1.0)
+	position = _hop_from.lerp(hop["to"], k)
+	_hop_h = 4.0 * k * (1.0 - k) * float(hop["h"])
+	if k >= 1.0:
+		_hop_from = hop["to"]
+		_bounce.remove_at(0)
+		_hop_t = 0.0
+		_hop_h = 0.0
+		if _bounce.is_empty():
+			_settle()
+			return
+	queue_redraw()
+
+
+## Comes to rest: a knocked-over bottle is left on the ground (it can be picked up again).
+func _settle() -> void:
+	var rend := get_tree().get_first_node_in_group("map_renderer")
+	if rend != null and rend.has_method("drop_bottle"):
+		rend.call("drop_bottle", global_position, _spin, thrower_level if thrower_level >= 0 else MapRenderer.active_level)
+	queue_free()
+
+
 func _draw() -> void:
 	var k := minf(_t / _flight, 1.0)
-	var h := 4.0 * k * (1.0 - k) * ARC_HEIGHT  # 0 on the ground, ARC_HEIGHT at the top
+	var h := _hop_h if _phase == 1 else 4.0 * k * (1.0 - k) * ARC_HEIGHT  # 0 on the ground, ARC_HEIGHT at the top
 	# Shadow stays on the ground and shrinks as the stick rises.
 	draw_circle(Vector2(1.0, 2.0), 4.0 - h * 0.05, Color(0, 0, 0, 0.3))
 	# The stick, spinning, lifted by its height.
 	var up := Vector2(0, -h)
 	var dir := Vector2.RIGHT.rotated(_spin)
+	if kind == "bottle":
+		var base := up - dir * 4.5
+		var neck := up + dir * 1.5
+		var tip := up + dir * 5.5
+		draw_line(base, neck, Color("12301a"), 6.2)
+		draw_line(base, neck, Color("2f6b3c"), 4.8)
+		draw_line(neck, tip, Color("12301a"), 3.2)
+		draw_line(neck, tip, Color("2f6b3c"), 2.0)
+		draw_circle(up - dir * 2.5 + dir.orthogonal() * -1.2, 1.0, Color(1, 1, 1, 0.55))  # glint
+		return
 	var a := up - dir * 5.5
 	var b := up + dir * 5.5
 	draw_line(a, b, Color("7a1c10"), 5.0)
@@ -119,7 +208,9 @@ func _explode() -> void:
 	queue_free()
 
 
-func _apply_damage(at: Vector2) -> void:
+## Hurts everything in the radius (walls shield). Returns how many things were hit.
+func _apply_damage(at: Vector2) -> int:
+	var hit_count := 0
 	var space := get_world_2d().direct_space_state
 	var rids := _combatant_rids()
 	var seen := {}
@@ -146,12 +237,15 @@ func _apply_damage(at: Vector2) -> void:
 				var col := wall.get("collider") as Node
 				if col == null or col.get_parent() != n:
 					continue
-			var amount := roundi(float(damage) * lerpf(1.0, EDGE_DAMAGE, clampf(d / radius, 0.0, 1.0)))
+			# A blast falls off with distance; a bottle just hits for its full damage.
+			var amount := damage if kind == "bottle" else roundi(float(damage) * lerpf(1.0, EDGE_DAMAGE, clampf(d / radius, 0.0, 1.0)))
 			var away := (c - at).normalized() if d > 1.0 else Vector2.ZERO
 			if "last_hit_dir" in n:
 				n.set("last_hit_dir", away)  # a killed NPC falls away from the blast
 			# Cover doesn't help against a blast, so the player takes it without a source.
 			var source: Node = null if n.is_in_group("player") else (thrower if is_instance_valid(thrower) else null)
 			n.call("take_damage", amount, source)
+			hit_count += 1
 			if n.has_method("knockback"):
 				n.call("knockback", away)
+	return hit_count

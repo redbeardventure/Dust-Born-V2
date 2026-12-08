@@ -23,6 +23,7 @@ var weapon := "none"
 var disposition := "friendly"
 var loot := "none"  # key in MapData.NPC_LOOT, dropped on death
 var head := -1  # index into head_art.gd, -1 = no hat/hair
+var projectile_fx := MapData.DEFAULT_NPC_FX  # ProjectileFx style id of this NPC's shots ("" = normal bullet)
 ## Wanted outlaw (hostile NPCs only). Shown with a red flag; killing every bounty wins the play-test.
 var bounty := false
 var patrol := PackedVector2Array()

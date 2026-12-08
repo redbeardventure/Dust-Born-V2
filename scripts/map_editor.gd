@@ -89,6 +89,7 @@ var prop_loot_opt: OptionButton
 var prop_weapon_opt: OptionButton
 var prop_loot_row: HBoxContainer
 var prop_lock_check: CheckBox
+var prop_knocked_check: CheckBox  # bottle prop: lying on its side
 var prop_xp_spin: SpinBox  # XP prop: how much XP it gives
 var opacity_slider: HSlider
 var prop_loot_panel: PanelContainer
@@ -169,6 +170,8 @@ var stairs_to_opt: OptionButton
 var stairs_width: SpinBox
 var stairs_depth: SpinBox
 var npc_head_opt: OptionButton
+var npc_fx_opt: OptionButton
+var npc_fx_ids: Array[String] = [""]  # item i of npc_fx_opt -> ProjectileFx id ("" = normal bullet)
 var npc_loot_opt: OptionButton
 var npc_disp_opt: OptionButton
 var npc_bounty_check: CheckBox
@@ -649,6 +652,7 @@ func _build_prop_bar() -> void:
 	prop_weapon_opt.item_selected.connect(_on_prop_weapon)
 	_row(prop_loot_row, "Weapon", prop_weapon_opt, 52)
 	prop_lock_check = _check(prop_loot_row, "Locked (needs a key)", false, _on_prop_locked)
+	prop_knocked_check = _check(prop_loot_row, "Knocked over", false, _on_prop_knocked)
 	# XP prop: whole number of XP the player gets for picking it up.
 	prop_xp_spin = _spin(prop_loot_row, "XP", 1, 9999, MapData.XP_PROP_DEFAULT, 1, _on_prop_xp)
 	prop_xp_spin.rounded = true
@@ -1227,6 +1231,17 @@ func _build_npc_bar() -> void:
 	npc_loot_opt = _option(MapData.NPC_LOOT)
 	npc_loot_opt.custom_minimum_size.x = 120
 	_row(row2, "Loot", npc_loot_opt, 46)
+	# Projectile look of this NPC's shots (see ProjectileFx); Star Charm unless changed.
+	npc_fx_opt = OptionButton.new()
+	npc_fx_opt.custom_minimum_size.x = 130
+	npc_fx_opt.add_item(ProjectileFx.label(""))
+	for s: Dictionary in ProjectileFx.STYLES:
+		npc_fx_ids.append(str(s["id"]))
+		npc_fx_opt.add_item(str(s["name"]))
+	npc_fx_opt.select(maxi(npc_fx_ids.find(MapData.DEFAULT_NPC_FX), 0))
+	npc_fx_opt.tooltip_text = "Projectile this NPC shoots"
+	npc_fx_opt.item_selected.connect(func(_i: int) -> void: _on_npc_changed())
+	_row(row2, "Shot", npc_fx_opt, 34)
 	npc_disp_opt = _option(MapData.NPC_DISPOSITIONS)
 	npc_disp_opt.custom_minimum_size.x = 90
 	_row(row2, "Attitude", npc_disp_opt, 52)
@@ -2134,6 +2149,7 @@ func _sync_ui() -> void:
 			if pr["type"] == MapData.XP_PROP:
 				prop_xp_spin.set_value_no_signal(int(pr.get("xp", MapData.XP_PROP_DEFAULT)))
 			prop_lock_check.set_pressed_no_signal(bool(pr.get("locked", false)))
+			prop_knocked_check.set_pressed_no_signal(bool(pr.get("knocked", false)))
 			opacity_slider.set_value_no_signal(float(pr.get("opacity", 1.0)))
 			var pl := MapData.prop_light(pr)  # "(light)" props edit their light with the same controls
 			if not pl.is_empty():
@@ -2156,6 +2172,7 @@ func _sync_ui() -> void:
 			npc_loot_opt.select(maxi(MapData.NPC_LOOT.keys().find(n["loot"]), 0))
 			npc_disp_opt.select(maxi(MapData.NPC_DISPOSITIONS.keys().find(n["disposition"]), 0))
 			npc_head_opt.select(clampi(int(n.get("head", -1)) + 1, 0, HeadArt.count()))
+			npc_fx_opt.select(maxi(npc_fx_ids.find(str(n.get("fx", MapData.DEFAULT_NPC_FX))), 0))
 			npc_bounty_check.set_pressed_no_signal(bool(n.get("bounty", false)))
 			npc_hp_spin.set_value_no_signal(int(n.get("hp", MapData.DEFAULT_NPC_HP)))
 			npc_xp_spin.set_value_no_signal(int(n.get("xp", MapData.DEFAULT_NPC_XP)))
@@ -2512,6 +2529,15 @@ func _on_prop_locked(on: bool) -> void:
 	data["props"][sel_idx]["locked"] = on
 
 
+## Bottle prop: stand it up or lay it on its side.
+func _on_prop_knocked(on: bool) -> void:
+	if _ui_lock or sel_kind != "prop":
+		return
+	push_undo()
+	data["props"][sel_idx]["knocked"] = on
+	renderer.rebuild_props()
+
+
 ## The Loot dropdown shows for barrels/crates: the selected prop, or the one the Prop tool will place.
 func _update_prop_loot_row() -> void:
 	if prop_loot_panel == null:
@@ -2523,11 +2549,12 @@ func _update_prop_loot_row() -> void:
 		key = _prop_key()
 	var is_weapon := key == MapData.WEAPON_PROP
 	var is_smoke := MapData.SMOKE_PROPS.has(key)
-	prop_loot_panel.visible = prop_bar.visible and (MapData.LOOT_PROPS.has(key) or is_weapon or is_smoke or key == MapData.XP_PROP)
+	prop_loot_panel.visible = prop_bar.visible and (MapData.LOOT_PROPS.has(key) or is_weapon or is_smoke or key == MapData.XP_PROP or key == "bottle")
 	prop_loot_opt.get_parent().visible = MapData.LOOT_PROPS.has(key)  # the weapon prop has its own dropdown
 	prop_weapon_opt.get_parent().visible = is_weapon
 	prop_xp_spin.get_parent().visible = key == MapData.XP_PROP
 	prop_lock_check.visible = key == "crate" or key == "trunk"  # barrels have no lid to lock
+	prop_knocked_check.visible = key == "bottle"
 	opacity_slider.get_parent().visible = is_smoke
 
 
@@ -2625,6 +2652,7 @@ func _on_npc_changed() -> void:
 	n["loot"] = MapData.NPC_LOOT.keys()[maxi(npc_loot_opt.selected, 0)]
 	n["disposition"] = MapData.NPC_DISPOSITIONS.keys()[maxi(npc_disp_opt.selected, 0)]
 	n["head"] = npc_head_opt.selected - 1
+	n["fx"] = npc_fx_ids[maxi(npc_fx_opt.selected, 0)]
 	n["hp"] = int(npc_hp_spin.value)
 	n["xp"] = int(npc_xp_spin.value)
 	n["actions"] = int(npc_actions_spin.value)
@@ -3235,6 +3263,8 @@ func _place_prop(p: Vector2) -> void:
 		new_pr["opacity"] = opacity_slider.value
 	if _prop_key() == MapData.XP_PROP:
 		new_pr["xp"] = maxi(int(prop_xp_spin.value), 1)
+	if _prop_key() == "bottle" and prop_knocked_check.button_pressed:
+		new_pr["knocked"] = true
 	if _tool_prop_emits_light():  # use the light controls' values for this prop
 		new_pr["light"] = {"radius": radius_slider.value, "color": light_color.color, "energy": energy_slider.value, "flicker": flicker_check.button_pressed, "npc_shadow": npc_shadow_check.button_pressed}
 	data["props"].append(_stamp(new_pr))
@@ -3260,6 +3290,7 @@ func _place_npc(p: Vector2) -> void:
 		PackedVector2Array(), npc_head_opt.selected - 1))
 	var placed: Dictionary = data["npcs"][data["npcs"].size() - 1]
 	_stamp(placed)
+	placed["fx"] = npc_fx_ids[maxi(npc_fx_opt.selected, 0)]
 	placed["hp"] = int(npc_hp_spin.value)
 	placed["xp"] = int(npc_xp_spin.value)
 	placed["actions"] = int(npc_actions_spin.value)

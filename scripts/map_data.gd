@@ -482,6 +482,7 @@ const LOOT_MIGRATE := {"ammo": "none", "weapon": "none"}
 static func clean_loot(k: String) -> String:
 	k = str(LOOT_MIGRATE.get(k, k))
 	return k if NPC_LOOT.has(k) else "none"
+const DEFAULT_NPC_FX := "charm"  # ProjectileFx id ("Star Charm") NPCs shoot unless the map says otherwise
 const DEFAULT_NPC_HP := 40  # matches NpcNode.MAX_HP
 const DEFAULT_NPC_SPEED := 4  # tiles an NPC can move in one action (matches the old 140 px)
 const MAX_SPEED := 20
@@ -847,7 +848,7 @@ static func new_opening(kind: String, pos: Vector2, rot: float = 0.0, width: flo
 
 ## head = index into head_art.gd (hats, then hair styles); -1 = none.
 static func new_npc(npc_name: String, pos: Vector2, weapon: String = "none", loot: String = "none", disposition: String = "friendly", patrol: PackedVector2Array = PackedVector2Array(), head: int = -1) -> Dictionary:
-	return {"name": npc_name, "pos": pos, "weapon": weapon, "loot": loot, "disposition": disposition, "patrol": patrol, "head": head, "hp": DEFAULT_NPC_HP, "xp": DEFAULT_NPC_XP, "actions": 1, "speed": DEFAULT_NPC_SPEED}
+	return {"name": npc_name, "pos": pos, "weapon": weapon, "loot": loot, "disposition": disposition, "patrol": patrol, "head": head, "fx": DEFAULT_NPC_FX, "hp": DEFAULT_NPC_HP, "xp": DEFAULT_NPC_XP, "actions": 1, "speed": DEFAULT_NPC_SPEED}
 
 
 # ---------------------------------------------------------------- textures
@@ -1282,6 +1283,8 @@ static func to_dict(d: Dictionary) -> Dictionary:
 			po["loot"] = pr["loot"]  # only written when set, so ordinary props stay compact
 		if bool(pr.get("locked", false)):
 			po["locked"] = true
+		if bool(pr.get("knocked", false)):
+			po["knocked"] = true  # bottle lying on its side
 		if not is_equal_approx(float(pr.get("opacity", 1.0)), 1.0):
 			po["opacity"] = snappedf(float(pr["opacity"]), 0.01)  # only written when changed
 		if str(pr.get("type", "")) == XP_PROP:
@@ -1300,6 +1303,8 @@ static func to_dict(d: Dictionary) -> Dictionary:
 	for n in d.get("npcs", []):
 		var np: Vector2 = n["pos"]
 		var no := {"name": n["name"], "pos": [snappedf(np.x, 0.01), snappedf(np.y, 0.01)], "weapon": n["weapon"], "loot": n["loot"], "disposition": n["disposition"], "patrol": _pack(n["patrol"]), "head": n.get("head", -1)}
+		if str(n.get("fx", DEFAULT_NPC_FX)) != DEFAULT_NPC_FX:
+			no["fx"] = str(n["fx"])  # projectile look; "" = normal bullet. Only written when not the default
 		if int(n.get("hp", DEFAULT_NPC_HP)) != DEFAULT_NPC_HP:
 			no["hp"] = int(n["hp"])  # only written when changed from the default
 		if int(n.get("speed", DEFAULT_NPC_SPEED)) != DEFAULT_NPC_SPEED:
@@ -1407,6 +1412,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 		if pr.get("light") is Dictionary:
 			var pl: Dictionary = pr["light"]
 			d["props"][d["props"].size() - 1]["light"] = {"radius": float(pl.get("radius", 300.0)), "color": Color(str(pl.get("color", "ffbf73"))), "energy": float(pl.get("energy", 1.0)), "flicker": bool(pl.get("flicker", true)), "npc_shadow": bool(pl.get("npc_shadow", false))}
+		if bool(pr.get("knocked", false)):
+			d["props"][d["props"].size() - 1]["knocked"] = true
 		if pr.has("opacity"):
 			d["props"][d["props"].size() - 1]["opacity"] = clampf(float(pr["opacity"]), 0.0, 1.0)
 		if str(pr.get("type", "")) == XP_PROP:
@@ -1426,6 +1433,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 				clean_loot(loot),
 				disp if NPC_DISPOSITIONS.has(disp) else "friendly",
 				_unpack(n.get("patrol", [])), int(n.get("head", -1))))
+		var fx_id := str(n.get("fx", DEFAULT_NPC_FX))
+		d["npcs"][d["npcs"].size() - 1]["fx"] = fx_id if fx_id == "" or not ProjectileFx.style(fx_id).is_empty() else DEFAULT_NPC_FX
 		d["npcs"][d["npcs"].size() - 1]["hp"] = clampi(int(n.get("hp", DEFAULT_NPC_HP)), 1, 9999)
 		d["npcs"][d["npcs"].size() - 1]["xp"] = clampi(int(n.get("xp", DEFAULT_NPC_XP)), 0, 99999)
 		d["npcs"][d["npcs"].size() - 1]["actions"] = clampi(int(n.get("actions", 1)), 1, MAX_ACTIONS)
