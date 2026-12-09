@@ -757,6 +757,12 @@ func take_damage(amount: int, from: Node) -> void:
 			_returning = false
 			_lost_t = 0.0
 	if hp == 0:
+		if is_instance_valid(from) and from.is_in_group("player"):
+			if self is AnimalNode:
+				var sp: String = (self as AnimalNode).species
+				Player.animals_killed[sp] = int(Player.animals_killed.get(sp, 0)) + 1
+			else:
+				Player.npcs_killed += 1
 		_die()
 		return
 	queue_redraw()

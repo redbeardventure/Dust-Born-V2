@@ -56,6 +56,8 @@ const OTHER_LEVEL_DIM := 0.35
 
 const CANOPY_FADE_ALPHA := 0.4
 const CHARACTER_OCCLUDER_LAYER := 2  # light occluder layer used by the player and NPCs
+const WINDOW_OCCLUDER_LAYER := 4  # light occluder layer of intact window glass (passes half the light, see _add_light)
+var _lights_split := false  # lights were built as half-strength pairs because the map has windows
 
 static var _light_tex: Texture2D
 static var _water_shader: Shader
@@ -1538,8 +1540,14 @@ func rebuild_props() -> void:
 			if physics_enabled:
 				node.make_pickup()
 		node.knocked = bool(pr.get("knocked", false))
+		if physics_enabled and pr["type"] == "away_point":
+			node.make_away_point()  # stepping in saves the respawn spot
+		if physics_enabled and pr["type"] == "key":
+			node.make_key_pickup()  # E / Pickup puts it on the player's key ring
 		if physics_enabled and pr["type"] == "bottle":
 			node.make_bottle_pickup()  # E picks it up and puts it in the inventory
+		if physics_enabled and pr["type"] == "dynamite":
+			node.make_dynamite_pickup()  # E picks it up: one more stick to throw
 		if pr["type"] == MapData.XP_PROP:
 			var xp_amt := maxi(int(pr.get("xp", MapData.XP_PROP_DEFAULT)), 1)
 			if physics_enabled:
@@ -1619,7 +1627,9 @@ func rebuild_openings() -> void:
 		var okind := str(o["kind"])
 		node.batwing = okind == "batwing"
 		node.flip = bool(o.get("flip", false))
-		node.kind = "door" if node.batwing else okind  # a batwing is a door with two leaves
+		node.locked = bool(o.get("locked", false)) and okind == "door"
+		node.barred = okind == "barred_window"
+		node.kind = "door" if node.batwing else ("window" if node.barred else okind)  # a batwing is a door with two leaves; a barred window is a window with bars
 		node.width = float(o["width"])
 		node.thick = float(o["thick"])
 		node.physics = physics_enabled
@@ -1640,6 +1650,8 @@ func rebuild_openings() -> void:
 				on_building = true
 				break
 		_reg(node, "opening", node.level, o["pos"], on_building)
+	if _has_windows() != _lights_split:
+		rebuild_lights()  # first / last window added: lights switch between single and paired
 	_apply_levels()
 
 
@@ -1681,6 +1693,21 @@ func nearest_door(pos: Vector2, reach: float = 36.0) -> OpeningNode:
 	for n in _openings.get_children():
 		var op := n as OpeningNode
 		if op == null or op.kind != "door" or op.level != current_level:
+			continue
+		var d := op.position.distance_to(pos)
+		if d < op.width * 0.5 + reach and d < best_d:
+			best_d = d
+			best = op
+	return best
+
+
+## Closest shot-out (non-barred) window to `pos` that is within its own reach, or null.
+func nearest_broken_window(pos: Vector2, reach: float = 36.0) -> OpeningNode:
+	var best: OpeningNode = null
+	var best_d := INF
+	for n in _openings.get_children():
+		var op := n as OpeningNode
+		if op == null or op.kind != "window" or not op.is_climbable() or op.level != current_level:
 			continue
 		var d := op.position.distance_to(pos)
 		if d < op.width * 0.5 + reach and d < best_d:
@@ -1775,6 +1802,7 @@ func rebuild_lights() -> void:
 	_flicker.clear()
 	_light_nodes.clear()
 	_prop_lights.clear()
+	_lights_split = _has_windows()
 	for l in data["lights"]:
 		var ln := _add_light(l["pos"], l["radius"], l["color"], l["energy"], l["flicker"], bool(l.get("npc_shadow", false)))
 		_light_nodes.append(ln)
@@ -1814,6 +1842,9 @@ func update_prop(i: int) -> void:
 		var lt := MapData.prop_light(pr)
 		if not lt.is_empty():
 			l.texture_scale = float(lt["radius"]) / 128.0
+			for c in l.get_children():
+				if c is PointLight2D:
+					(c as PointLight2D).texture_scale = l.texture_scale
 
 
 func update_light(i: int) -> void:
@@ -1878,9 +1909,30 @@ func update_polygon(i: int) -> void:
 
 
 func _add_light(pos: Vector2, radius: float, color: Color, energy: float, flicker: bool, npc_shadow := false) -> PointLight2D:
+	var base_mask := 1 | (CHARACTER_OCCLUDER_LAYER if npc_shadow else 0)
+	# With windows on the map each light is two half-strength lights: one that intact window glass
+	# blocks, and a twin (child, so it follows position / level / visibility) that it doesn't.
+	# Through glass only the twin arrives, so windows pass 50% of the light. Broken windows have no
+	# occluder, so both arrive (100%). Walls (layer 1) block both.
+	var split := _has_windows()
+	var l := _make_light(pos, radius, color, energy * 0.5 if split else energy, base_mask | (WINDOW_OCCLUDER_LAYER if split else 0))
+	_lights.add_child(l)
+	var phase := randf() * TAU
+	if flicker:
+		_flicker.append([l, energy * 0.5 if split else energy, phase])
+	if split:
+		var twin := _make_light(Vector2.ZERO, radius, color, energy * 0.5, base_mask)
+		l.add_child(twin)
+		if flicker:
+			_flicker.append([twin, energy * 0.5, phase])
+	return l
+
+
+func _make_light(pos: Vector2, radius: float, color: Color, energy: float, cull_mask: int) -> PointLight2D:
 	var l := PointLight2D.new()
-	# Walls and props occlude on layer 1; the player and NPCs occlude on layer 2 (CHARACTER_OCCLUDER_LAYER).
-	l.shadow_item_cull_mask = 1 | (CHARACTER_OCCLUDER_LAYER if npc_shadow else 0)
+	# Walls and props occlude on layer 1; the player and NPCs occlude on layer 2 (CHARACTER_OCCLUDER_LAYER);
+	# intact window glass on layer 4 (WINDOW_OCCLUDER_LAYER).
+	l.shadow_item_cull_mask = cull_mask
 	l.texture = light_texture()
 	l.texture_scale = radius / 128.0
 	l.position = pos
@@ -1889,10 +1941,14 @@ func _add_light(pos: Vector2, radius: float, color: Color, energy: float, flicke
 	l.shadow_enabled = true
 	l.shadow_filter = Light2D.SHADOW_FILTER_PCF5
 	l.visible = lighting_enabled
-	_lights.add_child(l)
-	if flicker:
-		_flicker.append([l, energy, randf() * TAU])
 	return l
+
+
+func _has_windows() -> bool:
+	for o in data.get("openings", []):
+		if str(o.get("kind", "")) == "window":
+			return true
+	return false
 
 
 # ---------------------------------------------------------------- roofs

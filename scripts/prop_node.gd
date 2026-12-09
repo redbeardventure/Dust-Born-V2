@@ -30,6 +30,8 @@ signal defeated(node: Node)
 const WEAPON_BOX := 34.0  # px the gun picture is drawn in
 const RING_RADIUS := 22.0  # selection ring around the gun
 var _pickup_live := false  # play-test: pulses in size and can be picked up
+var _away_live := false  # play-test: an Away Point that saves the player's respawn spot
+const AWAY_RADIUS := 32.0  # px: a 2 tile wide circle (Weapons.TILE = 32)
 var level := 1  # MapData level this prop is on
 var xp_amount := 0  # "xp" prop in the editor: the amount shown on the box (0 = draw nothing, as in play-test)
 var knocked := false  # a bottle lying on its side instead of standing
@@ -63,9 +65,78 @@ func make_pickup() -> void:
 	add_child(_glow)
 
 
+## Play-test only: a key the player can pick up with the Pickup button / E when close.
+func make_key_pickup() -> void:
+	_pickup_live = true  # drives the gentle bob (see _tick_pickup)
+	add_to_group("key_pickups")
+
+
+## A brass key seen from above, bobbing in play-test; a steady ring marks it in the editor.
+func _draw_key_pickup() -> void:
+	var s := 1.0
+	if _pickup_live:
+		s = lerpf(0.94, 1.06, 0.5 + 0.5 * cos(_t * 1.6))
+	else:
+		draw_arc(Vector2.ZERO, RING_RADIUS, 0.0, TAU, 40, Color(0, 0, 0, 0.45), 3.5)
+		draw_arc(Vector2.ZERO, RING_RADIUS, 0.0, TAU, 40, Color(1.0, 0.92, 0.55, 0.95), 1.8)
+	draw_set_transform(Vector2.ZERO, -rotation, Vector2(s, s))  # stays upright whatever the prop's rotation
+	var gold := Color("e0b840")
+	var dark := Color("4a3608")
+	draw_circle(Vector2(1.5, 2.0), 7.0, Color(0, 0, 0, 0.25))  # shadow
+	draw_line(Vector2(-3, 0), Vector2(11, 0), dark, 5.0)  # shaft
+	draw_line(Vector2(-3, 0), Vector2(11, 0), gold, 3.0)
+	draw_line(Vector2(7, 0), Vector2(7, 4.5), dark, 4.5)  # teeth
+	draw_line(Vector2(7, 0), Vector2(7, 4.5), gold, 2.5)
+	draw_line(Vector2(11, 0), Vector2(11, 3.5), dark, 4.5)
+	draw_line(Vector2(11, 0), Vector2(11, 3.5), gold, 2.5)
+	draw_arc(Vector2(-8, 0), 5.5, 0.0, TAU, 20, dark, 4.5)  # bow
+	draw_arc(Vector2(-8, 0), 5.5, 0.0, TAU, 20, gold, 2.5)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 ## Play-test only: a bottle the player can pick up with E when close (see Player.pick_up_nearest).
 func make_bottle_pickup() -> void:
 	add_to_group("bottles")
+
+
+## Play-test only: a stick of dynamite the player can pick up with E when close (see Player.pick_up_nearest).
+func make_dynamite_pickup() -> void:
+	add_to_group("dynamite_pickups")
+
+
+## Play-test only: an Away Point. Walking into its circle saves the spot as the player's respawn
+## point (they come back here when knocked out). Pulses, and shines brighter once it is the active one.
+func make_away_point() -> void:
+	_away_live = true
+	add_to_group("away_points")
+
+
+func _tick_away_point(delta: float) -> void:
+	_t += delta
+	var p := get_tree().get_first_node_in_group("player") as Node2D
+	if p != null and not off_level and level == MapRenderer.active_level and int(p.get("hp")) > 0 \
+			and p.global_position.distance_to(global_position) <= AWAY_RADIUS * scale.x:
+		if p.has_method("set_respawn_point") and p.call("set_respawn_point", global_position, level):
+			if p.has_signal("notice"):
+				p.emit_signal("notice", "Away Point saved")
+	queue_redraw()
+
+
+## Light purple circle, two tiles across. A soft glow fades out from the rim, with a thin ring and a
+## faint fill inside. Additive-looking colours are used, but it is drawn normally so it works in the editor too.
+func _draw_away_point() -> void:
+	var pulse := 0.5 + 0.5 * sin(_t * 2.0) if _away_live else 0.5
+	var r := AWAY_RADIUS
+	var lilac := Color("c9a7ff")
+	# Outer glow: stacked translucent discs, strongest at the edge of the circle.
+	for i in 6:
+		var k := float(i) / 5.0
+		draw_circle(Vector2.ZERO, r * (1.28 - 0.28 * k), Color(lilac, (0.035 + 0.02 * pulse) * (0.6 + k)))
+	# Fill and ring.
+	draw_circle(Vector2.ZERO, r, Color(lilac, 0.16 + 0.08 * pulse))
+	draw_arc(Vector2.ZERO, r - 1.0, 0.0, TAU, 48, Color("e6d6ff", 0.55 + 0.3 * pulse), 2.0)
+	draw_arc(Vector2.ZERO, r * 0.62, 0.0, TAU, 40, Color(lilac, 0.25 + 0.15 * pulse), 1.2)
+	draw_circle(Vector2.ZERO, 3.0, Color("f1e7ff", 0.5 + 0.3 * pulse))
 
 
 func _tick_pickup(delta: float) -> void:
@@ -338,6 +409,8 @@ func _draw() -> void:
 			_draw_candle()
 		"bottle":
 			_draw_bottle()
+		"dynamite":
+			_draw_dynamite_prop()
 		"cup":
 			_draw_cup()
 		"plate":
@@ -478,6 +551,10 @@ func _draw() -> void:
 			_draw_burning_barrel()
 		"weapon":
 			_draw_weapon_pickup()
+		"key":
+			_draw_key_pickup()
+		"away_point":
+			_draw_away_point()
 	if locked and not opened:
 		_draw_padlock()
 
@@ -1442,6 +1519,21 @@ func _draw_bottle_on_side() -> void:
 		draw_arc(Vector2(1.0, 0), 11.0, 0.0, TAU, 24, Color(1.0, 0.92, 0.55, 0.7), 1.0)  # can be picked up (play-test)
 
 
+## A stick of dynamite lying on the ground (the prop's +x points along it): red with a paper band
+## and a fuse. Rotate the prop to turn it.
+func _draw_dynamite_prop() -> void:
+	var sh := _u(Vector2(1.5, 2.0))
+	draw_line(Vector2(-6.5, 0) + sh, Vector2(6.5, 0) + sh, MapData.shadow_color(0.3), 6.0)
+	draw_line(Vector2(-6.5, 0), Vector2(6.5, 0), Color("7a1c10"), 6.0)
+	draw_line(Vector2(-6.0, 0), Vector2(6.0, 0), Color("b8321f"), 4.4)
+	draw_line(Vector2(-6.0, -1.4), Vector2(6.0, -1.4), Color(1, 1, 1, 0.18), 1.2)  # glint
+	draw_line(Vector2(-1.2, 0), Vector2(1.2, 0), Color("d8c08a"), 6.0)  # paper band
+	draw_line(Vector2(6.5, 0), Vector2(9.5, -1.5), Color("5a4a2a"), 1.2)  # fuse
+	draw_circle(Vector2(9.5, -1.5), 1.1, Color("2a1c06"))
+	if is_in_group("dynamite_pickups"):
+		draw_arc(Vector2.ZERO, 11.0, 0.0, TAU, 24, Color(1.0, 0.92, 0.55, 0.7), 1.0)  # can be picked up (play-test)
+
+
 func _draw_cup() -> void:
 	draw_circle(_u(Vector2(1.5, 2)), 5.0, MapData.shadow_color(0.3))
 	draw_circle(Vector2.ZERO, 5.0, Color("d9d2c0"))
@@ -1963,6 +2055,8 @@ func _draw_campfire(rng: RandomNumberGenerator) -> void:
 func _process(delta: float) -> void:
 	if _pickup_live:
 		_tick_pickup(delta)
+	if _away_live:
+		_tick_away_point(delta)
 	if kind == "campfire" or kind == "fireplace" or kind == "fireplace_wall" or ANIMATED_FIRES.has(kind):
 		queue_redraw()
 	if kind == "smoke" or kind == "wisp_smoke" or kind == "chimney_smoke":

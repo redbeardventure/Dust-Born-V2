@@ -69,6 +69,8 @@ func collect_loot(kind: String) -> void:
 			add_food()
 		"none":
 			pass
+		"dynamite":
+			add_dynamite()  # sticks are counted, like bottles
 		_:
 			if Weapons.is_ranged(kind) and not owned_weapons.has(kind):
 				owned_weapons.append(kind)
@@ -84,6 +86,9 @@ func pick_up_weapon(key: String) -> void:
 		return
 	if key == "bottle":
 		add_bottle()  # a bottle on a weapon pickup prop counts like any other bottle
+		return
+	if key == "dynamite":
+		add_dynamite()  # likewise a stick of dynamite
 		return
 	if not owned_weapons.has(key):
 		owned_weapons.append(key)
@@ -112,9 +117,32 @@ func add_bottle() -> void:
 	notice.emit("Picked up a bottle (%d) - %s" % [bottles, where])
 
 
+## Sticks of dynamite carried. Like bottles: counted, picked up from the ground (E), one used per
+## throw, and gone from the inventory when the last one is thrown.
+var sticks := 0
+
+
+func add_dynamite() -> void:
+	sticks += 1
+	if not owned_weapons.has("dynamite"):
+		owned_weapons.append("dynamite")
+	var where := "it is in your inventory"
+	if weapon != "dynamite" and quick_slot_of("dynamite") < 0:
+		for i in quick_slots.size():
+			if quick_item(i) == "":
+				quick_slots[i] = "dynamite"
+				where = "it is in quick slot %d" % (i + 2)
+				break
+	notice.emit("Picked up dynamite (%d) - %s" % [sticks, where])
+
+
 ## Profile switch "Auto pickup" (kept between play-tests): on = guns and bottles are taken by
 ## walking over them, off = only with the Pickup button / E.
-static var auto_pickup := false
+static var auto_pickup := true
+
+## Kill log shown in the profile panel (kept between play-tests): kills made by the player.
+static var animals_killed := {}  # species key (e.g. "boar") -> kills
+static var npcs_killed := 0
 const AUTO_PICKUP_RANGE := 22.0  # px: how close the player walks to a gun for auto pickup
 
 
@@ -127,7 +155,7 @@ func _update_auto_pickup() -> void:
 func nearest_pickup(reach: float = BOTTLE_PICKUP_RANGE) -> PropNode:
 	var best: PropNode = null
 	var best_d := reach
-	for g in ["bottles", "weapon_pickups"]:
+	for g in ["bottles", "dynamite_pickups", "weapon_pickups", "key_pickups"]:
 		for n in get_tree().get_nodes_in_group(g):
 			var b := n as PropNode
 			if b == null or b.off_level or b.is_queued_for_deletion() or b.level != MapRenderer.active_level:
@@ -151,6 +179,16 @@ func pick_up_nearest(reach: float = BOTTLE_PICKUP_RANGE) -> bool:
 		b.remove_from_group("weapon_pickups")
 		b.queue_free()
 		pick_up_weapon(key)
+		return true
+	if b.is_in_group("dynamite_pickups"):
+		b.remove_from_group("dynamite_pickups")
+		b.queue_free()
+		add_dynamite()
+		return true
+	if b.is_in_group("key_pickups"):
+		b.remove_from_group("key_pickups")
+		b.queue_free()
+		add_key()
 		return true
 	b.remove_from_group("bottles")
 	b.queue_free()
@@ -239,6 +277,8 @@ func mag(key: String) -> int:
 		return 0
 	if key == "bottle":
 		return bottles  # always "full": the count shown is just how many you carry
+	if key == "dynamite":
+		return sticks  # likewise
 	return Weapons.mag_size(key) + int(mag_cards.get(key, 0)) * HandCards.SHOTGUN_MAG_STEP + WeaponUpgrades.mag_bonus(upgrades, key)
 
 
@@ -922,6 +962,8 @@ func assign_quick(slot: int, key: String) -> bool:
 func quick_ready(key: String) -> bool:
 	if key == "bottle":
 		return bottles > 0
+	if key == "dynamite":
+		return sticks > 0
 	if float(_quick_cd.get(key, 0.0)) > 0.0:
 		return false
 	return int(_ammo.get(key, mag(key))) > 0
@@ -975,6 +1017,8 @@ func _tick_quick(delta: float) -> void:
 func ammo() -> int:
 	if weapon == "bottle":
 		return bottles  # one bottle per throw, no magazine
+	if weapon == "dynamite":
+		return sticks  # likewise one stick per throw
 	return int(_ammo.get(weapon, mag(weapon)))
 
 
@@ -1284,11 +1328,17 @@ func _throw_thrown(target: Vector2, key: String = "") -> void:
 	var thrown_at: NpcNode = self.target as NpcNode if is_instance_valid(self.target) else null
 	if thrown_at != null:
 		thrown_at.alerted = true
-	if key == "bottle":
-		# A bottle is used up: when the last one is thrown it leaves the inventory, and if it was in hand the first weapon is taken back.
-		bottles = maxi(bottles - 1, 0)
-		if bottles == 0:
-			owned_weapons.erase("bottle")
+	if key == "bottle" or key == "dynamite":
+		# Bottles and sticks are used up: when the last one is thrown it leaves the inventory, and if it was in hand the first weapon is taken back.
+		var left := 0
+		if key == "bottle":
+			bottles = maxi(bottles - 1, 0)
+			left = bottles
+		else:
+			sticks = maxi(sticks - 1, 0)
+			left = sticks
+		if left == 0:
+			owned_weapons.erase(key)
 			if main:
 				set_weapon(str(owned_weapons[0]) if not owned_weapons.is_empty() else "none")
 	elif not main:
@@ -2623,6 +2673,20 @@ var _bullet_push := Vector2.ZERO
 func knockback(dir: Vector2) -> void:
 	if hp > 0 and dir != Vector2.ZERO:
 		_bullet_push = dir.normalized() * PUSH_SPEED
+
+
+## Level (MapData level) of the respawn point when it was saved by an Away Point; -1 = the map's spawn.
+var respawn_level := -1
+
+
+## An Away Point saves its centre as the place to come back to when knocked out. Returns true when
+## this is a new respawn point (false if it was already the saved one).
+func set_respawn_point(pos: Vector2, lvl: int) -> bool:
+	if _spawn.is_equal_approx(pos) and respawn_level == lvl:
+		return false
+	_spawn = pos
+	respawn_level = lvl
+	return true
 
 
 func take_damage(amount: int, from: Node) -> void:

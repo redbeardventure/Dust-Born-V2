@@ -107,6 +107,8 @@ var grid_check: CheckBox
 var light_check: CheckBox
 var ambient_btn: ColorPickerButton
 var width_spin: SpinBox
+var difficulty_spin: SpinBox
+var difficulty_desc_edit: TextEdit
 var height_spin: SpinBox
 var scatter_spin: SpinBox
 var sel_label: Label
@@ -160,6 +162,7 @@ var opening_bar: PanelContainer
 var opening_kind_opt: OptionButton
 var opening_width: SpinBox
 var opening_flip_check: CheckBox
+var opening_locked_check: CheckBox
 # Levels: the editor works on one level at a time (0 basement, 1 ground floor, 2 second floor).
 var cur_level := MapData.LEVEL_GROUND
 var level_buttons: Array = []
@@ -911,6 +914,20 @@ func _build_opening_bar() -> void:
 	opening_flip_check = _check(row, "Flip hinge", false, _on_opening_flip)
 	opening_flip_check.tooltip_text = "Hinge the door at the other end of the doorway (the leaf opens from the opposite side)."
 	opening_flip_check.focus_mode = Control.FOCUS_NONE
+	opening_locked_check = _check(row, "Locked", false, _on_opening_locked)
+	opening_locked_check.tooltip_text = "The door needs a key (place a Key prop) or a dynamite blast to get through."
+	opening_locked_check.focus_mode = Control.FOCUS_NONE
+
+
+func _on_opening_locked(on: bool) -> void:
+	if _ui_lock or sel_kind != "opening":
+		return  # Door tool: applies to the next door placed
+	push_undo()
+	if on:
+		data["openings"][sel_idx]["locked"] = true
+	else:
+		data["openings"][sel_idx].erase("locked")
+	renderer.rebuild_openings()
 
 
 func _on_opening_flip(on: bool) -> void:
@@ -936,6 +953,10 @@ func _on_opening_kind(i: int) -> void:
 	if sel_kind == "opening":
 		push_undo()
 		data["openings"][sel_idx]["kind"] = kind
+		if kind != "door":
+			data["openings"][sel_idx].erase("locked")  # only plain doors lock
+			opening_locked_check.set_pressed_no_signal(false)
+		opening_locked_check.disabled = kind != "door"
 		data["openings"][sel_idx]["width"] = def_w
 		renderer.rebuild_openings()
 	opening_width.set_value_no_signal(def_w)
@@ -977,6 +998,8 @@ func _place_opening(p: Vector2) -> void:
 	var o := MapData.new_opening(_opening_kind(), s.get("pos", p), s.get("rot", 0.0), opening_width.value, s.get("thick", 12.0))
 	if opening_flip_check.button_pressed and _opening_kind() == "door":
 		o["flip"] = true
+	if opening_locked_check.button_pressed and _opening_kind() == "door":
+		o["locked"] = true
 	data["openings"].append(_stamp(o))
 	renderer.rebuild_openings()
 	_select("opening", data["openings"].size() - 1)
@@ -1786,6 +1809,14 @@ func _build_ui() -> void:
 	var sz: Vector2 = data["size"]
 	width_spin = _spin(box, "Map width", 256, 8192, sz.x, 64, func(_v: float) -> void: _on_size_changed())
 	height_spin = _spin(box, "Map height", 256, 8192, sz.y, 64, func(_v: float) -> void: _on_size_changed())
+	difficulty_spin = _spin(box, "Difficulty (1-10)", 1, 10, int(data.get("difficulty", 1)), 1, func(_v: float) -> void: _on_difficulty_changed())
+	difficulty_desc_edit = TextEdit.new()
+	difficulty_desc_edit.placeholder_text = "Difficulty description"
+	difficulty_desc_edit.custom_minimum_size = Vector2(0, 60)
+	difficulty_desc_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	difficulty_desc_edit.text = str(data.get("difficulty_desc", ""))
+	difficulty_desc_edit.text_changed.connect(_on_difficulty_changed)
+	box.add_child(difficulty_desc_edit)
 	light_check = _check(box, "Lighting preview", true, _on_lighting_toggled)
 	snap_check = _check(box, "Snap to grid (Alt = toggle)", false)
 	grid_check = _check(box, "Show grid", false)
@@ -2076,6 +2107,8 @@ func _replace_data(nd: Dictionary) -> void:
 	var sz: Vector2 = data["size"]
 	width_spin.set_value_no_signal(sz.x)
 	height_spin.set_value_no_signal(sz.y)
+	difficulty_spin.set_value_no_signal(int(data.get("difficulty", 1)))
+	difficulty_desc_edit.text = str(data.get("difficulty_desc", ""))
 	_ui_lock = false
 	_sync_ui()
 
@@ -2208,6 +2241,8 @@ func _sync_ui() -> void:
 			opening_width.set_value_no_signal(o["width"])
 			opening_flip_check.set_pressed_no_signal(bool(o.get("flip", false)))
 			opening_flip_check.disabled = str(o["kind"]) != "door"  # batwings and windows have no single hinge
+			opening_locked_check.set_pressed_no_signal(bool(o.get("locked", false)))
+			opening_locked_check.disabled = str(o["kind"]) != "door"  # only plain doors lock
 		"stairs":
 			var stp: Dictionary = data["stairs"][sel_idx]
 			stairs_from_opt.select(MapData.level_of(stp))
@@ -2240,6 +2275,7 @@ func _update_light_box() -> void:
 		opening_bar.visible = sel_kind == "opening" or cur_tool == Tool.OPENING
 		if sel_kind != "opening":
 			opening_flip_check.disabled = false  # Door tool: the setting is for the next door placed
+			opening_locked_check.disabled = false
 	if groups_bar != null:
 		groups_bar.visible = cur_tool == Tool.GROUPS
 	if stairs_bar != null:
@@ -2787,6 +2823,18 @@ func _on_size_changed() -> void:
 	push_undo("size")
 	data["size"] = Vector2(width_spin.value, height_spin.value)
 	renderer.rebuild_terrain()
+
+
+func _on_difficulty_changed() -> void:
+	if _ui_lock:
+		return
+	var level := int(difficulty_spin.value)
+	var desc := difficulty_desc_edit.text
+	if level == int(data.get("difficulty", 1)) and desc == str(data.get("difficulty_desc", "")):
+		return
+	push_undo("difficulty")
+	data["difficulty"] = level
+	data["difficulty_desc"] = desc
 
 
 func _on_lighting_toggled(on: bool) -> void:

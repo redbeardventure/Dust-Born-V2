@@ -127,7 +127,7 @@ func _build() -> void:
 	var info := HBoxContainer.new()
 	info.add_theme_constant_override("separation", 10)
 	page.add_child(info)
-	var hint := "Choose a weapon to put in slot %d." % (_selected_slot + 1) if _selected_slot >= 0 else "Select a slot above to change what is in it. The blue + opens a weapon's upgrade tree."
+	var hint := "Choose a weapon to put in slot %d." % (_selected_slot + 1) if _selected_slot >= 0 else "Select a slot above to change what is in it."
 	var desc := _label(hint, 14, ACCENT if _selected_slot >= 0 else Color.WHITE)
 	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_child(desc)
@@ -207,7 +207,7 @@ func _build_item(key: String) -> Control:
 	if pickable:
 		b.pressed.connect(func() -> void: _assign(_selected_slot, key))
 	else:
-		b.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the + button on it still works
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ic := Control.new()
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -221,30 +221,6 @@ func _build_item(key: String) -> Control:
 			ic.draw_circle(c, 10.0, ACCENT)
 			ic.draw_string(f, c + Vector2(-5, 5), str(slot_nos[n]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.1, 0.08, 0.05)))
 	b.add_child(ic)
-	# Blue "+" in the top-right corner: opens this weapon's upgrade tree.
-	if Weapons.is_ranged(key):
-		var up := Button.new()
-		up.text = "+"
-		up.focus_mode = Control.FOCUS_NONE
-		up.tooltip_text = "Upgrade %s" % Weapons.label(key)
-		up.add_theme_font_size_override("font_size", 18)
-		up.add_theme_color_override("font_color", Color.WHITE)
-		up.add_theme_color_override("font_hover_color", Color.WHITE)
-		up.add_theme_color_override("font_pressed_color", Color.WHITE)
-		for st in ["normal", "hover", "pressed"]:
-			var sb := StyleBoxFlat.new()
-			sb.bg_color = {"normal": Color(0.2, 0.5, 0.95), "hover": Color(0.35, 0.65, 1.0), "pressed": Color(0.12, 0.38, 0.8)}[st]
-			sb.set_corner_radius_all(13)
-			sb.content_margin_left = 0
-			sb.content_margin_right = 0
-			up.add_theme_stylebox_override(st, sb)
-		up.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		up.offset_left = -32
-		up.offset_right = -6
-		up.offset_top = 6
-		up.offset_bottom = 32
-		up.pressed.connect(func() -> void: _open_tree_for(key))
-		b.add_child(up)
 	return b
 
 
@@ -253,6 +229,8 @@ func _name_of(key: String) -> String:
 		return "Fists"
 	if key == "bottle":
 		return "Bottle x%d" % player.bottles
+	if key == "dynamite":
+		return "Dynamite x%d" % player.sticks
 	return Weapons.label(key)
 
 
@@ -264,16 +242,6 @@ func _assign(s: int, key: String) -> void:
 	else:
 		_msg = "That item can't go in slot %d." % (s + 1)
 	_build()
-
-
-## The blue "+" on a weapon tile: its upgrade tree opens straight over the inventory.
-func _open_tree_for(key: String) -> void:
-	if not Weapons.is_ranged(key):
-		return
-	_info_open = true  # ignore Esc / I while the tree is up
-	WeaponTreeScreen.show_for(self, key).closed.connect(func() -> void:
-		_info_open = false
-		_build())  # XP changed
 
 
 func _open_specs_for(key: String) -> void:

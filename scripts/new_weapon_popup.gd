@@ -2,7 +2,7 @@ class_name NewWeaponPopup
 extends CanvasLayer
 ## Full-screen weapon customization screen, shown (with the game paused) when the player picks up a
 ## gun or opens a weapon's specs from the inventory. Layout: the weapon in the middle with
-## upgrade slots around it (Damage, Reload, Shot delay are bought with XP; Magazine is info only),
+## one summary per upgrade-tree branch around it (click one to open the tree and buy parts),
 ## and a stats panel on the right. Stat bars compare the weapon with the best of every weapon in
 ## Weapons.RANGED; the accent-coloured part of a bar is what upgrades have added.
 
@@ -24,8 +24,7 @@ const SLOT_POS := {
 	"mag": Vector2(0.83, 0.88),
 }
 const SLOT_SIZE := Vector2(190, 60)
-const BOX_SIZE := Vector2(24, 18)
-const CELL_SIZE := Vector2(190, 82)  # slot button plus its row of upgrade boxes
+const CELL_SIZE := Vector2(200, 64)  # one branch summary button
 
 var _key := ""
 var _info_only := false
@@ -152,24 +151,14 @@ func _build_stage(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.custom_minimum_size = Vector2(560, 400)
 
-	var mag: int = int(player.call("mag", key)) if player != null and player.has_method("mag") else int(w["mag"])
 	var slots := {}
-	slots["damage"] = _upgrade_slot(key, "damage", "Damage", "+%d%%" % roundi(WeaponUpgrades.level(ups, key, "damage") * 10.0), ups, player)
-	slots["reload"] = _upgrade_slot(key, "reload", "Reload", "-%d%%" % roundi(WeaponUpgrades.level(ups, key, "reload") * 10.0), ups, player)
-	slots["delay"] = _upgrade_slot(key, "delay", "Shot delay", "-%d%%" % roundi(WeaponUpgrades.level(ups, key, "delay") * 10.0), ups, player)
-	slots["accuracy"] = _upgrade_slot(key, "accuracy", "Accuracy", "+%d%%" % roundi(WeaponUpgrades.level(ups, key, "accuracy") * 10.0), ups, player)
-	slots["range"] = _upgrade_slot(key, "range", "Range", "+%d%%" % roundi(WeaponUpgrades.level(ups, key, "range") * 10.0), ups, player)
-	slots["mag"] = _upgrade_slot(key, "mag", "Magazine", "%d rounds" % mag, ups, player)
-	var cells := {}  # stat -> the slot button with its row of boxes underneath
+	for stat in SLOT_POS:
+		slots[stat] = _upgrade_slot(key, str(stat), ups, player)
+	var cells := {}  # stat -> the branch summary button
 	for k in slots:
-		var s: Button = slots[k]
-		s.custom_minimum_size = SLOT_SIZE
-		var cell := VBoxContainer.new()
-		cell.add_theme_constant_override("separation", 4)
+		var cell: Button = slots[k]
 		cell.custom_minimum_size = CELL_SIZE
 		cell.size = CELL_SIZE
-		cell.add_child(s)
-		cell.add_child(_box_row(k, ups, key, player))
 		stage.add_child(cell)
 		cells[k] = cell
 
@@ -193,54 +182,33 @@ func _build_stage(key: String, w: Dictionary, ups: Dictionary, player: Node) -> 
 	return stage
 
 
-## One upgrade: label, current bonus and level. Click it (or a box below) to fill the next box for BOX_COST XP.
-func _upgrade_slot(key: String, stat: String, caption: String, bonus: String, ups: Dictionary, player: Node) -> Button:
-	var lv := WeaponUpgrades.level(ups, key, stat)
+## One branch of the weapon's upgrade tree: name, total bonus, parts owned and the next part.
+## Clicking it opens the tree, where parts are bought.
+func _upgrade_slot(key: String, stat: String, ups: Dictionary, player: Node) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_ALL
-	if lv >= WeaponUpgrades.MAX_LEVEL:
-		b.text = "%s %s\nLevel %d  MAX" % [caption, bonus if lv > 0 or stat == "mag" else "", lv]
+	var caption := str(WeaponTree.BRANCH_LABELS[stat])
+	var prog := WeaponTree.progress(ups, key, stat)
+	if prog.y == 0:
+		b.text = "%s\nNo upgrades" % caption
 		b.disabled = true
-	else:
-		b.text = "%s %s\nLevel %d  |  %d XP per box" % [caption, bonus if lv > 0 or stat == "mag" else "", lv, WeaponUpgrades.BOX_COST]
-		var xp := int(player.get("xp")) if player != null and "xp" in player else 0
-		b.disabled = player == null or xp < WeaponUpgrades.BOX_COST
-		b.tooltip_text = "Fill a box for %d XP. Fill all %d to upgrade %s." % [WeaponUpgrades.BOX_COST, WeaponUpgrades.BOXES, caption.to_lower()]
-		b.pressed.connect(func() -> void: _buy(stat))
+		return b
+	var bonus := WeaponTree.bonus(ups, key, stat)
+	var bonus_text := ""
+	if prog.x > 0:
+		bonus_text = "  " + WeaponTree.effect_text(stat, bonus)
+	var next := "All parts fitted"
+	for n in WeaponTree.branch(key, stat):
+		if not WeaponTree.is_owned(ups, key, str(n["id"])):
+			next = "Next: %s (%d XP)" % [n["label"], n["cost"]]
+			break
+	b.text = "%s %d/%d%s\n%s" % [caption, prog.x, prog.y, bonus_text, next]
+	b.add_theme_font_size_override("font_size", 12)
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.tooltip_text = "Open the upgrade tree"
+	b.disabled = player == null or not "upgrades" in player
+	b.pressed.connect(_open_tree)
 	return b
-
-
-## The row of empty boxes under an upgrade. Filled boxes glow XP-blue; each click fills the next one.
-func _box_row(stat: String, ups: Dictionary, key: String, player: Node) -> Control:
-	var n := WeaponUpgrades.filled(ups, key, stat)
-	var maxed := WeaponUpgrades.level(ups, key, stat) >= WeaponUpgrades.MAX_LEVEL
-	var xp := int(player.get("xp")) if player != null and "xp" in player else 0
-	var can_buy := player != null and not maxed and xp >= WeaponUpgrades.BOX_COST
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 5)
-	for i in WeaponUpgrades.BOXES:
-		var bx := Control.new()
-		bx.custom_minimum_size = BOX_SIZE
-		var is_filled := i < n
-		bx.draw.connect(func() -> void:
-			var r := Rect2(Vector2.ZERO, bx.size)
-			if is_filled:
-				for g in 3:  # soft glow around the box
-					bx.draw_rect(r.grow(float(3 - g) * 1.5), Color(XP_COLOR, 0.12), true)
-				bx.draw_rect(r, XP_COLOR, true)
-				bx.draw_rect(Rect2(r.position + Vector2(2, 2), Vector2(r.size.x - 4, 4)), Color(1, 1, 1, 0.45), true)
-			else:
-				bx.draw_rect(r, Color(1, 1, 1, 0.06), true)
-				bx.draw_rect(r, Color(1, 1, 1, 0.4), false, 1.0))
-		if i == n and can_buy:
-			bx.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			bx.tooltip_text = "Fill for %d XP" % WeaponUpgrades.BOX_COST
-			bx.gui_input.connect(func(ev: InputEvent) -> void:
-				if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-					_buy(stat))
-		row.add_child(bx)
-	return row
 
 
 ## The row of mod boxes under the weapon. Empty boxes show "+ Empty"; click one to fit a mod.
@@ -368,19 +336,6 @@ func _fit(slot: int, id: String) -> void:
 	_build()
 
 
-func _buy(stat: String) -> void:
-	var player := _player()
-	if player == null or not "upgrades" in player:
-		return
-	var ups: Dictionary = player.get("upgrades")
-	var price := WeaponUpgrades.BOX_COST
-	if int(player.get("xp")) < price or not WeaponUpgrades.fill_box(ups, _key, stat):
-		return
-	player.set("xp", int(player.get("xp")) - price)
-	player.emit_signal("xp_changed", int(player.get("xp")), 0)
-	_build()
-
-
 ## The right-hand panel: weapon name and the stat bars.
 func _build_stats(key: String, w: Dictionary, ups: Dictionary, player: Node) -> Control:
 	var panel := PanelContainer.new()
@@ -452,7 +407,7 @@ func _best(stat: String, high: bool) -> float:
 	for k in Weapons.RANGED:
 		var v := float(Weapons.damage_range(k).y) if stat == "dmg" else float(Weapons.RANGED[k][stat])
 		if stat == "dmg":
-			v *= 1.0 + WeaponUpgrades.MAX_LEVEL * 0.1  # leave headroom so upgraded bars don't all cap at full
+			v *= 1.5  # leave headroom so upgraded bars don't all cap at full
 		best = maxf(best, v) if high else minf(best, v)
 	return maxf(best, 0.001)
 

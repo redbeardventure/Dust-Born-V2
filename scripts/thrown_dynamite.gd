@@ -1,7 +1,7 @@
 class_name ThrownDynamite
 extends Node2D
 ## A lit stick of dynamite in flight. It arcs from the thrower to the landing point (stopping
-## short of any wall in the way), spinning with its fuse sparking, then blows up: an Explosion
+## short of any wall in the way), spinning with its fuse sparking, bounces once, then blows up: an Explosion
 ## effect plus damage to everything in the blast radius, falling off with distance. Walls shield
 ## whoever is behind them. The blast hurts everyone, the thrower included.
 
@@ -28,6 +28,7 @@ var _spin_rate := 0.0
 const BREAK_CHANCE := 0.25   # chance a bottle that hit something breaks
 const ROLL_DIST := 30.0      # px a bottle that hit nothing bounces on, in its direction of travel
 const BOUNCE_OFF_DIST := 24.0  # px a bottle that hit something bounces back
+const DYNAMITE_BOUNCE_DIST := 26.0  # px a stick that hit nothing bounces on before it explodes
 var _phase := 0              # 0 = flying, 1 = bottle bouncing along the ground
 var _hit_wall := false       # the throw was stopped by a wall
 var _bounce: Array = []      # hops still to play: [{to, dur, h}]
@@ -98,10 +99,35 @@ func _process(delta: float) -> void:
 	if k >= 1.0:
 		if kind == "bottle":
 			_land_bottle()
+		elif kind == "dynamite":
+			_land_dynamite()
 		else:
 			_explode()
 		return
 	queue_redraw()
+
+
+## The stick has come down: it bounces once (on along its flight, or back off a wall it hit) and
+## explodes when that bounce ends (see _settle).
+func _land_dynamite() -> void:
+	var at := global_position
+	var dir := (to - from).normalized() if from.distance_to(to) > 1.0 else Vector2.RIGHT
+	var travel := DYNAMITE_BOUNCE_DIST
+	if _hit_wall:
+		dir = -dir  # bounces back off the wall
+		travel = BOUNCE_OFF_DIST
+	var rest := at + dir * travel
+	var q := PhysicsRayQueryParameters2D.create(at, rest + dir * 4.0, Projectile.WORLD_MASK)
+	q.exclude = _combatant_rids()
+	var wall := get_world_2d().direct_space_state.intersect_ray(q)
+	if not wall.is_empty():
+		rest = (wall["position"] as Vector2) - dir * 5.0
+		if (rest - at).dot(dir) < 0.0:
+			rest = at
+	_bounce = [{"to": rest, "dur": 0.3, "h": 12.0}]  # a single hop
+	_phase = 1
+	_hop_from = at
+	_hop_t = 0.0
 
 
 ## The bottle has come down. Whatever it landed on is hurt either way. Then: if it hit something it
@@ -155,6 +181,9 @@ func _tick_bounce(delta: float) -> void:
 
 ## Comes to rest: a knocked-over bottle is left on the ground (it can be picked up again).
 func _settle() -> void:
+	if kind == "dynamite":
+		_explode()  # one bounce, then it blows up where it came down
+		return
 	var rend := get_tree().get_first_node_in_group("map_renderer")
 	if rend != null and rend.has_method("drop_bottle"):
 		rend.call("drop_bottle", global_position, _spin, thrower_level if thrower_level >= 0 else MapRenderer.active_level)
@@ -248,4 +277,38 @@ func _apply_damage(at: Vector2) -> int:
 			hit_count += 1
 			if n.has_method("knockback"):
 				n.call("knockback", away)
+	# Barred windows: only a dynamite blast (not bullets, not a bottle) tears the bars out.
+	if kind == "dynamite":
+		for w in get_tree().get_nodes_in_group("barred_windows"):
+			var win := w as OpeningNode
+			if win == null or win.bars_destroyed or (thrower_level >= 0 and win.level != thrower_level):
+				continue
+			if at.distance_to(win.global_position) > radius + win.width * 0.5:
+				continue
+			# Walls shield, as for everything else (the window's own frame doesn't count).
+			var wq := PhysicsRayQueryParameters2D.create(at, win.global_position, Projectile.WORLD_MASK)
+			wq.exclude = rids
+			var wwall := space.intersect_ray(wq)
+			if not wwall.is_empty():
+				var wcol := wwall.get("collider") as Node
+				if wcol == null or wcol.get_parent() != win:
+					continue
+			win.blast_out(win.global_position - at)
+			hit_count += 1
+		# Locked doors: a dynamite blast blows them off their hinges.
+		for dn in get_tree().get_nodes_in_group("locked_doors"):
+			var door := dn as OpeningNode
+			if door == null or door.destroyed or (thrower_level >= 0 and door.level != thrower_level):
+				continue
+			if at.distance_to(door.global_position) > radius + door.width * 0.5:
+				continue
+			var dq := PhysicsRayQueryParameters2D.create(at, door.global_position, Projectile.WORLD_MASK)
+			dq.exclude = rids
+			var dwall := space.intersect_ray(dq)
+			if not dwall.is_empty():
+				var dcol := dwall.get("collider") as Node
+				if dcol == null or dcol.get_parent() != door:
+					continue
+			door.blast_open(door.global_position - at)
+			hit_count += 1
 	return hit_count

@@ -315,6 +315,17 @@
 				0.4928,
 				0.7122
 			]
+		},
+		{
+			"description": "Difficulty: Easy. Objective: kill the 10 snakes infesting the camp (6 outside, 4 in the mine cellar), then walk out through the gold-marked camp exit on the east road. A dusty desert mining camp with an office, a bunkhouse and a mine house with a cellar.",
+			"icon": "mine",
+			"id": 7,
+			"map": "user://maps/SnakeHollow.json",
+			"name": "Snake Hollow",
+			"pos": [
+				0.62,
+				0.3
+			]
 		}
 	],
 	"mountains": [
@@ -598,6 +609,7 @@
 		3,
 		4,
 		5,
-		6
+		6,
+		7
 	]
 }

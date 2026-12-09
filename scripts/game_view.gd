@@ -26,6 +26,8 @@ var _top_col: VBoxContainer  # Start combat / Untarget, beside the weapon button
 var weapon_btn: Button  # the Inventory button (shows the equipped weapon)
 var weapon_icon: Control
 var _inventory: InventoryPopup  # the inventory screen, while it is up
+const SkillTreeMenuScript := preload("res://scripts/skill_tree_menu.gd")
+var _skill_tree: CanvasLayer  # the Skill Tree screen, while it is up
 var shoot_icon: Control  # crosshair, equipped weapon and slot number drawn on the Shoot button
 var quick_btns: Array = []  # quick slots 2 and 3: round buttons beside the Shoot button
 var quick_icons: Array = []  # the Control drawing each quick button's item
@@ -76,6 +78,7 @@ var _hand_popup: CanvasLayer  # the opened hand, while it is up
 var ammo_icons: Control
 const AMMO_SCALE := 3.0  # how much bigger the ammo graphic is drawn than its 22 px design
 const PROFILE_SIZE := 80.0  # profile picture button in the top-left corner
+const HUD_ICON_BTN := 52.0  # icon-only Inventory / Skill Tree / Projectile buttons under the minimap
 const PROFILE_TEX := preload("res://assets/profile1.png")  # picture shown on that button
 const HUD_X := 12.0 + PROFILE_SIZE + 8.0  # health, ammo and info lines start right of the profile picture
 var door_buttons := {}  # "Open" / "Kick" / "Close" -> Button
@@ -175,7 +178,7 @@ func _process(delta: float) -> void:
 	elif door.is_open:
 		door_prompt.text = ""
 	else:
-		door_prompt.text = "Closed door nearby"
+		door_prompt.text = "Locked door nearby" if door.locked else "Closed door nearby"
 	_update_door_buttons(door)
 	_update_stairs()
 
@@ -282,6 +285,27 @@ func _active_door() -> OpeningNode:
 	return renderer.nearest_door(player.position)
 
 
+## The broken window the Climb button acts on: a selected one the player has walked up to,
+## otherwise the nearest within reach (null when none).
+func _active_window() -> OpeningNode:
+	var sel: OpeningNode = player.interact as OpeningNode if is_instance_valid(player.interact) else null
+	if player.is_at_interact() and sel != null and sel.kind == "window" and sel.is_climbable():
+		return sel
+	return renderer.nearest_broken_window(player.position)
+
+
+## Climbs through the broken window beside the player to the far side.
+func _climb() -> void:
+	var win := _active_window()
+	if win == null or player.hp <= 0 or (player.turn_mode and not player.my_turn):
+		return
+	if not _can_enter(win):
+		_flash_message("No room to climb through here")
+		return
+	player.slide_to(_kick_dest(win), 0.7)
+	player.set_interact(null)
+
+
 ## Close shows only beside an open door; Open and Kick only beside a closed one.
 ## Open also shows beside a targeted, unopened crate, since it opens crates too.
 func _update_door_buttons(door: OpeningNode) -> void:
@@ -291,12 +315,13 @@ func _update_door_buttons(door: OpeningNode) -> void:
 	var crate := _reachable_container()
 	var crate_ready := crate != null and not crate.opened
 	door_buttons["Open"].visible = near_closed or crate_ready
-	door_buttons["Kick"].visible = near_closed and door.kind == "door" and _can_enter(door)
+	door_buttons["Kick"].visible = near_closed and door.kind == "door" and not door.locked and _can_enter(door)
 	var eat_btn: Button = door_buttons["Eat"]
 	eat_btn.visible = player.food > 0
 	eat_btn.text = "Eat\nx%d" % player.food
 	eat_btn.disabled = player.hp >= Player.MAX_HP or (player.turn_mode and not player.my_turn)
 	door_buttons["Pickup"].visible = player.hp > 0 and player.nearest_pickup() != null
+	door_buttons["Climb"].visible = player.hp > 0 and _active_window() != null
 
 
 ## The chest, crate or barrel the Open button acts on: the targeted one if the player is next to
@@ -355,7 +380,7 @@ func _update_ammo() -> void:
 		if not player.is_at_interact():
 			interact_label.text = "Selected: %s   (%s)" % [name_txt, "walking there..." if player.is_walking() else "can't reach it"]
 		elif o.get("kind") == "door":
-			interact_label.text = "Selected: Door   (%s)" % ("open" if o.get("is_open") else "closed")
+			interact_label.text = "Selected: Door   (%s)" % ("open" if o.get("is_open") else ("locked" if o.get("locked") else "closed"))
 		else:
 			interact_label.text = "Selected: Window"
 	else:
@@ -534,6 +559,16 @@ func _use_door(kick: bool, only: String = "") -> void:
 	else:
 		if only == "close":
 			return
+		if door.locked:
+			if kick:
+				_flash_message("The door is locked")
+				return
+			if player.keys <= 0:
+				_flash_message("Locked - find a key (or use dynamite)")
+				return
+			player.keys -= 1
+			door.unlock()  # the key is used up; the door opens below
+			_flash_message("Unlocked the door")
 		if kick and door.kind == "door" and not _can_enter(door):
 			_flash_message("No room to burst in here")
 			return
@@ -608,6 +643,10 @@ func _ready() -> void:
 	add_child(combat)
 	combat.message.connect(_flash_message)
 	player.notice.connect(_flash_message)
+	player.respawned.connect(func() -> void:
+		# Knocked out: if the saved Away Point is on another floor, switch to it.
+		if player.respawn_level >= 0 and player.respawn_level != renderer.current_level:
+			_set_level(player.respawn_level))
 	player.weapon_picked.connect(func(key: String) -> void:
 		if Weapons.is_ranged(key):
 			_flash_message("Picked up: %s" % Weapons.label(key)))
@@ -663,37 +702,43 @@ func _build_joystick(layer: CanvasLayer) -> void:
 func _build_weapon_bar(layer: CanvasLayer) -> void:
 	var panel := PanelContainer.new()
 	layer.add_child(panel)
-	# Weapon button, with Start combat / Untarget stacked beside it (they are added in _build_action_bar).
+	# Icon-only Inventory / Skill Tree / Projectile buttons in a row, with Start combat / Untarget
+	# stacked under them (those are added in _build_action_bar).
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	panel.add_child(col)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
-	panel.add_child(row)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	col.add_child(row)
 	_top_col = VBoxContainer.new()
 	_top_col.add_theme_constant_override("separation", 4)
 	weapon_btn = Button.new()
 	weapon_btn.focus_mode = Control.FOCUS_NONE  # keep keys for walking / shooting
-	weapon_btn.custom_minimum_size = Vector2(96, 96)
+	weapon_btn.custom_minimum_size = Vector2(HUD_ICON_BTN, HUD_ICON_BTN)
+	weapon_btn.tooltip_text = "Inventory (I)"
 	weapon_btn.pressed.connect(_open_inventory)
 	row.add_child(weapon_btn)
+	row.add_child(_build_skill_tree_button())
 	row.add_child(_build_projectile_button(layer))
-	row.add_child(_top_col)
+	col.add_child(_top_col)
 	weapon_icon = Control.new()
 	weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	weapon_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	weapon_icon.draw.connect(func() -> void:
-		_draw_satchel(weapon_icon, weapon_icon.size * 0.5 - Vector2(0, 6), 62.0)
-		var f := ThemeDB.fallback_font
-		weapon_icon.draw_string(f, Vector2(0, weapon_icon.size.y - 6), "Inventory", HORIZONTAL_ALIGNMENT_CENTER, weapon_icon.size.x, 13, Color(1, 1, 1, 0.9)))
+		_draw_satchel(weapon_icon, weapon_icon.size * 0.5, weapon_icon.size.x * 0.68))
 	weapon_btn.add_child(weapon_icon)
-	# Top-right, just left of the minimap.
+	# Top-right, under the minimap (right edges lined up).
 	panel.anchor_left = 1.0
 	panel.anchor_right = 1.0
 	panel.anchor_top = 0.0
 	panel.anchor_bottom = 0.0
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	panel.grow_vertical = Control.GROW_DIRECTION_END
-	var map_left := _minimap.offset_left if _minimap != null and _minimap.offset_left < 0.0 else -222.0
-	panel.offset_right = map_left - 8.0
-	panel.offset_top = 12
+	var map_right := _minimap.offset_right if _minimap != null else -12.0
+	var map_bottom := _minimap.offset_bottom if _minimap != null else 172.0
+	panel.offset_right = map_right
+	panel.offset_top = map_bottom + 8.0
 
 
 ## Debug: button beside the weapon button showing the chosen projectile look (see ProjectileFx).
@@ -701,9 +746,9 @@ func _build_weapon_bar(layer: CanvasLayer) -> void:
 func _build_projectile_button(layer: CanvasLayer) -> Button:
 	var btn := Button.new()
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(96, 96)
+	btn.custom_minimum_size = Vector2(HUD_ICON_BTN, HUD_ICON_BTN)
 	btn.tooltip_text = "Projectile look (debug: all unlocked)"
-	var icon := _projectile_icon(func() -> String: return Player.projectile_fx, 14.0, true)
+	var icon := _projectile_icon(func() -> String: return Player.projectile_fx, 9.0, false)
 	btn.add_child(icon)
 
 	var popup := PopupPanel.new()
@@ -793,9 +838,51 @@ func _door_on_roof(p: Vector2, pts: PackedVector2Array) -> bool:
 	return false
 
 
+## Skill Tree button beside the Inventory button: a little branching tree. Opens the Skill Tree (T).
+func _build_skill_tree_button() -> Button:
+	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_NONE  # keep keys for walking / shooting
+	btn.custom_minimum_size = Vector2(HUD_ICON_BTN, HUD_ICON_BTN)
+	btn.tooltip_text = "Skill Tree (T)"
+	btn.pressed.connect(_open_skill_tree)
+	var icon := Control.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	icon.draw.connect(func() -> void:
+		var c := icon.size * 0.5
+		var u := icon.size.x / 96.0  # artwork was drawn for a 96 px button
+		var line := Color(1, 1, 1, 0.55)
+		var root := c + Vector2(-26, 0) * u
+		var mid: Array[Vector2] = [c + Vector2(0, -20) * u, c, c + Vector2(0, 20) * u]
+		var tips: Array[Vector2] = [c + Vector2(26, -20) * u, c + Vector2(26, 0) * u, c + Vector2(26, 20) * u]
+		var cols: Array[Color] = [Color(0.5, 0.85, 0.5), Color(0.85, 0.3, 0.25), Color(0.35, 0.65, 0.9)]
+		for i in 3:
+			icon.draw_line(root, mid[i], line, maxf(2.0 * u, 1.5), true)
+			icon.draw_line(mid[i], tips[i], line, maxf(2.0 * u, 1.5), true)
+		icon.draw_circle(root, 8.0 * u, Color(1.0, 0.82, 0.3))
+		for i in 3:
+			icon.draw_circle(mid[i], 6.0 * u, cols[i])
+			icon.draw_circle(tips[i], 6.0 * u, Color(cols[i], 0.6)))
+	btn.add_child(icon)
+	return btn
+
+
+## Opens the Skill Tree (weapon types first, then a type's full tree) and pauses the game.
+func _open_skill_tree() -> void:
+	if _game_over or _inventory != null or _hand_popup != null or _skill_tree != null:
+		return
+	player.fire_held = false
+	_skill_tree = SkillTreeMenuScript.show_for(self)
+	_skill_tree.closed.connect(func() -> void:
+		_skill_tree = null
+		if not _game_over:
+			get_tree().paused = false)
+	get_tree().paused = true
+
+
 ## Opens the radial weapon picker over the game and pauses everything until it is closed.
 func _open_inventory() -> void:
-	if _game_over or _inventory != null or _hand_popup != null:
+	if _game_over or _inventory != null or _hand_popup != null or _skill_tree != null:
 		return
 	player.fire_held = false
 	_inventory = InventoryPopup.show_for(self, player)
@@ -1139,7 +1226,7 @@ func _draw_quick_icon(ic: Control, i: int) -> void:
 		var qb: Button = quick_btns[i]
 		dim = 0.4 if qb.disabled else 1.0
 		var ready_frac := 1.0
-		if Weapons.RANGED[key]["shot"] == "thrown" and key != "bottle":
+		if Weapons.RANGED[key]["shot"] == "thrown" and key != "bottle" and key != "dynamite":
 			var total := float(Weapons.RANGED[key]["reload"]) * WeaponUpgrades.reload_mul(player.upgrades, key)
 			ready_frac = 1.0 - clampf(player.quick_cooldown(key) / maxf(total, 0.01), 0.0, 1.0)
 		Weapons.draw_icon_at(ic, key, c + Vector2(0, -3), 36.0)
@@ -1149,6 +1236,8 @@ func _draw_quick_icon(ic: Control, i: int) -> void:
 			ic.draw_arc(c, DOOR_BTN * 0.5 - 5.0, -PI * 0.5, -PI * 0.5 + TAU * ready_frac, 32, Color(1.0, 0.82, 0.3), 3.0)  # reload progress
 		if key == "bottle":
 			ic.draw_string(f, Vector2(0, ic.size.y - 9.0), "x%d" % player.bottles, HORIZONTAL_ALIGNMENT_CENTER, ic.size.x, 13, Color(1, 1, 1, 0.95))
+		elif key == "dynamite":
+			ic.draw_string(f, Vector2(0, ic.size.y - 9.0), "x%d" % player.sticks, HORIZONTAL_ALIGNMENT_CENTER, ic.size.x, 13, Color(1, 1, 1, 0.95))
 	ic.draw_string(f, Vector2(ic.size.x * 0.5 - 4.0, 16.0), str(i + 2), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.82, 0.3, 0.9))
 
 
@@ -1167,7 +1256,7 @@ func _place_round_button(b: Button, angle: float, shoot_c: Vector2, ring: float 
 
 ## Opens the deck: the cards turn face up over the paused game until it is closed.
 func _open_hand() -> void:
-	if _game_over or _inventory != null or _hand_popup != null or player.hand.is_empty():
+	if _game_over or _inventory != null or _hand_popup != null or _skill_tree != null or player.hand.is_empty():
 		return
 	player.fire_held = false
 	_hand_popup = HandPopup.new()
@@ -1275,7 +1364,7 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 	_action_panel = panel
 	# Open / Kick / Close: round buttons fanned out to the left of the Shoot circle.
 	# [label, kick?, only, angle in degrees (0 = right, 90 = down)]
-	var defs := [["Open", false, "open", 210.0], ["Kick", true, "", 165.0], ["Eat", false, "", 235.0, 160.0], ["Pickup", false, "", 90.0]]
+	var defs := [["Open", false, "open", 210.0], ["Kick", true, "", 165.0], ["Eat", false, "", 235.0, 160.0], ["Pickup", false, "", 90.0], ["Climb", false, "", 187.0]]
 	var shoot_c := Vector2(-(STICK_MARGIN_X + 80.0), -(STICK_MARGIN_Y + 80.0))  # Shoot circle centre, from the bottom-right corner
 	for d in defs:
 		var b := Button.new()
@@ -1288,6 +1377,9 @@ func _build_action_bar(layer: CanvasLayer) -> void:
 		if d[0] == "Eat":
 			b.pressed.connect(func() -> void: player.eat())
 			b.tooltip_text = "Eat food: heal 25 HP"
+		elif d[0] == "Climb":
+			b.pressed.connect(_climb)
+			b.tooltip_text = "Climb through the broken window"
 		elif d[0] == "Pickup":
 			b.pressed.connect(func() -> void: player.pick_up_nearest())
 			b.tooltip_text = "Pick up the bottle or weapon"
@@ -1567,28 +1659,6 @@ func _build_health_bar(layer: CanvasLayer) -> void:
 	xp_label.add_theme_constant_override("shadow_offset_x", 1)
 	xp_label.add_theme_constant_override("shadow_offset_y", 1)
 	layer.add_child(xp_label)
-	# Restart map: reloads this scene, so the map, the player and the enemies start over.
-	var restart_btn := Button.new()
-	restart_btn.text = "Restart map"
-	restart_btn.tooltip_text = "Start this map again from the beginning"
-	restart_btn.focus_mode = Control.FOCUS_NONE  # keep keys for walking / shooting
-	restart_btn.custom_minimum_size = Vector2(90, 40)
-	restart_btn.pressed.connect(func() -> void:
-		player.fire_held = false
-		get_tree().paused = false
-		get_tree().reload_current_scene())
-	_top_col.add_child(restart_btn)  # under Untarget, beside the weapon button
-	# Exit: back to the home (main menu) screen.
-	var exit_btn := Button.new()
-	exit_btn.text = "Exit"
-	exit_btn.tooltip_text = "Leave this map and return to the home screen"
-	exit_btn.focus_mode = Control.FOCUS_NONE
-	exit_btn.custom_minimum_size = Vector2(90, 40)
-	exit_btn.pressed.connect(func() -> void:
-		player.fire_held = false
-		get_tree().paused = false
-		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
-	_top_col.add_child(exit_btn)
 	player.xp_changed.connect(func(total: int, added: int) -> void:
 		xp_label.text = "XP: %d" % total
 		if added > 0:
@@ -1694,6 +1764,41 @@ func _build_hat_picker(layer: CanvasLayer) -> void:
 	pickup_switch.tooltip_text = "On: walk over a weapon or bottle to pick it up. Off: use the Pickup button (or E)."
 	pickup_switch.toggled.connect(func(on: bool) -> void: Player.auto_pickup = on)
 	box.add_child(pickup_switch)
+	# Kill log: animals and NPCs the player has killed.
+	var kill_log := Label.new()
+	box.add_child(kill_log)
+	var refresh_kills := func() -> void:
+		var lines := PackedStringArray(["Killed - NPCs: %d" % Player.npcs_killed])
+		var total := 0
+		for sp: String in Player.animals_killed:
+			var def: Dictionary = MapData.ANIMALS.get(sp, {})
+			lines.append("  %s: %d" % [str(def.get("label", sp)), int(Player.animals_killed[sp])])
+			total += int(Player.animals_killed[sp])
+		lines.append("  Animals total: %d" % total)
+		kill_log.text = "\n".join(lines)
+	refresh_kills.call()
+	panel.visibility_changed.connect(refresh_kills)
+	box.add_child(HSeparator.new())
+	# Restart map: reloads this scene, so the map, the player and the enemies start over.
+	var restart_btn := Button.new()
+	restart_btn.text = "Restart map"
+	restart_btn.tooltip_text = "Start this map again from the beginning"
+	restart_btn.focus_mode = Control.FOCUS_NONE  # keep keys for walking / shooting
+	restart_btn.pressed.connect(func() -> void:
+		player.fire_held = false
+		get_tree().paused = false
+		get_tree().reload_current_scene())
+	box.add_child(restart_btn)
+	# Exit: back to the home (main menu) screen.
+	var exit_btn := Button.new()
+	exit_btn.text = "Exit"
+	exit_btn.tooltip_text = "Leave this map and return to the home screen"
+	exit_btn.focus_mode = Control.FOCUS_NONE
+	exit_btn.pressed.connect(func() -> void:
+		player.fire_held = false
+		get_tree().paused = false
+		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+	box.add_child(exit_btn)
 	var close := Button.new()
 	close.text = "Close"
 	close.focus_mode = Control.FOCUS_NONE
@@ -1775,6 +1880,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					(n as Node2D).queue_redraw()
 			KEY_I:
 				_open_inventory()
+			KEY_T:
+				_open_skill_tree()
 			KEY_2:
 				_on_quick_pressed(0)  # quick slot 2
 			KEY_3:

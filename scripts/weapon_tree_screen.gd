@@ -1,16 +1,18 @@
 class_name WeaponTreeScreen
 extends CanvasLayer
-## Full-screen upgrade tree for one weapon (see WeaponTree for the nodes). Opened from the weapon
-## customization screen. Click an unlocked node to buy its next level with XP; arrows show which
-## nodes unlock which.
+## Full-screen upgrade tree for one weapon type (see WeaponTree for the parts). Opened from the
+## weapon customization screen or the inventory "+". One row per branch (Accuracy, Damage, Rate of
+## Fire, Reload, Capacity, Range); parts run left to right and each needs the one before it.
+## Click an unlocked part to buy it with XP.
 
 signal closed
 
 const ACCENT := Color(1.0, 0.82, 0.3)
 const DIM := Color(0.72, 0.74, 0.78)
 const XP_COLOR := Color(0.55, 0.85, 1.0)
-const CARD := Vector2(150, 150)
-const PITCH := Vector2(230, 190)  # distance between card centres, per column / per row
+const CARD := Vector2(190, 72)
+const PITCH := Vector2(214, 82)  # distance between card corners, per column / per row
+const LABEL_W := 120.0  # branch caption column on the left
 
 var _key := ""
 var _root: Control
@@ -61,7 +63,7 @@ func _build() -> void:
 	page.add_theme_constant_override("separation", 12)
 	margin.add_child(page)
 
-	var title := _label("%s UPGRADE TREE" % str(Weapons.RANGED[_key]["label"]).to_upper(), 28, Color.WHITE)
+	var title := _label("%s SKILL TREE" % WeaponTree.type_label(_key).to_upper(), 28, Color.WHITE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(title)
 	page.add_child(_rule())
@@ -69,40 +71,11 @@ func _build() -> void:
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(center)
-	var cols := 0
-	var rows := 0.0
-	for n in WeaponTree.NODES:
-		cols = maxi(cols, int(n["col"]) + 1)
-		rows = maxf(rows, float(n["row"]) + 1.0)
-	var field := Control.new()
-	field.custom_minimum_size = Vector2(PITCH.x * (cols - 1) + CARD.x, PITCH.y * (rows - 1.0) + CARD.y + 40.0)
-	center.add_child(field)
 
-	var rects := {}  # node id -> card rect inside the field
-	for n in WeaponTree.NODES:
-		var pos := Vector2(PITCH.x * float(n["col"]), 40.0 + PITCH.y * float(n["row"]))
-		rects[str(n["id"])] = Rect2(pos, CARD)
-
-	# Arrows from each prerequisite to the node it unlocks, under the cards.
-	var arrows := Control.new()
-	arrows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	arrows.draw.connect(func() -> void:
-		for n in WeaponTree.NODES:
-			var to: Rect2 = rects[str(n["id"])]
-			for req in (n["needs"] as Dictionary):
-				var from: Rect2 = rects[str(req)]
-				var done := WeaponTree.level(ups, _key, str(req)) >= int((n["needs"] as Dictionary)[req])
-				_draw_arrow(arrows, from.position + Vector2(from.size.x, from.size.y * 0.5),
-						to.position + Vector2(0, to.size.y * 0.5), Color(ACCENT, 0.9) if done else Color(1, 1, 1, 0.3)))
-	field.add_child(arrows)
-
-	for n in WeaponTree.NODES:
-		var card := _card(n, ups, xp)
-		var r: Rect2 = rects[str(n["id"])]
-		card.position = r.position
-		card.size = r.size
-		field.add_child(card)
+	if not WeaponTree.has_tree(_key):
+		center.add_child(_label("This weapon has no upgrades.", 18, DIM))
+	else:
+		center.add_child(_build_field(ups, xp))
 
 	page.add_child(_rule())
 	var foot := HBoxContainer.new()
@@ -113,7 +86,7 @@ func _build() -> void:
 	back.custom_minimum_size = Vector2(120, 36)
 	back.pressed.connect(_close)
 	foot.add_child(back)
-	var hint := _label("Click a node to buy a level. A node unlocks once the nodes feeding it reach the level shown on its card.", 12, DIM)
+	var hint := _label("Click a part to buy it. Each part needs the one to its left.", 12, DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	foot.add_child(hint)
@@ -121,23 +94,68 @@ func _build() -> void:
 	back.grab_focus.call_deferred()
 
 
-## One node card: title, icon square, level and price. Clicking buys a level.
+## The grid of branches: caption on the left, then the branch's parts joined by arrows.
+func _build_field(ups: Dictionary, xp: int) -> Control:
+	var cols := 0
+	for stat in WeaponTree.BRANCHES:
+		cols = maxi(cols, WeaponTree.branch(_key, stat).size())
+	var rows := WeaponTree.BRANCHES.size()
+	var field := Control.new()
+	field.custom_minimum_size = Vector2(LABEL_W + PITCH.x * (cols - 1) + CARD.x, PITCH.y * (rows - 1) + CARD.y)
+
+	var rects := {}  # part id -> card rect inside the field
+	for r in rows:
+		var stat: String = WeaponTree.BRANCHES[r]
+		var prog := WeaponTree.progress(ups, _key, stat)
+		var cap := _label("%s\n%d/%d" % [WeaponTree.BRANCH_LABELS[stat], prog.x, prog.y], 15, WeaponTree.BRANCH_COLORS[stat])
+		cap.position = Vector2(0, PITCH.y * r)
+		cap.size = Vector2(LABEL_W - 12.0, CARD.y)
+		cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		field.add_child(cap)
+		for n in WeaponTree.branch(_key, stat):
+			rects[str(n["id"])] = Rect2(Vector2(LABEL_W + PITCH.x * int(n["tier"]), PITCH.y * r), CARD)
+
+	# Arrows from each part to the one it unlocks, under the cards.
+	var arrows := Control.new()
+	arrows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arrows.draw.connect(func() -> void:
+		for n in WeaponTree.nodes(_key):
+			var req := str(n["needs"])
+			if req == "":
+				continue
+			var from: Rect2 = rects[req]
+			var to: Rect2 = rects[str(n["id"])]
+			var done := WeaponTree.is_owned(ups, _key, req)
+			_draw_arrow(arrows, from.position + Vector2(from.size.x, from.size.y * 0.5),
+					to.position + Vector2(0, to.size.y * 0.5), Color(ACCENT, 0.9) if done else Color(1, 1, 1, 0.3)))
+	field.add_child(arrows)
+
+	for n in WeaponTree.nodes(_key):
+		var card := _card(n, ups, xp)
+		var rc: Rect2 = rects[str(n["id"])]
+		card.position = rc.position
+		card.size = rc.size
+		field.add_child(card)
+	return field
+
+
+## One part card: name, effect, and price / OWNED / LOCKED. Clicking buys it.
 func _card(n: Dictionary, ups: Dictionary, xp: int) -> Button:
 	var id := str(n["id"])
-	var lv := WeaponTree.level(ups, _key, id)
-	var mx := int(n["max"])
-	var maxed := lv >= mx
+	var owned := WeaponTree.is_owned(ups, _key, id)
 	var unlocked := WeaponTree.is_unlocked(ups, _key, id)
 	var cost := int(n["cost"])
 	var col: Color = n["color"]
+	var a := 1.0 if unlocked or owned else 0.45
 
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_ALL
-	b.disabled = maxed or not unlocked or xp < cost
-	b.tooltip_text = _tooltip(n, ups, lv, maxed, unlocked, cost)
+	b.disabled = owned or not unlocked or xp < cost
+	b.tooltip_text = _tooltip(n, ups, owned, unlocked, cost)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(1, 1, 1, 0.07) if unlocked else Color(1, 1, 1, 0.03)
-	style.border_color = ACCENT if maxed else (Color(col, 0.9) if unlocked else Color(1, 1, 1, 0.2))
+	style.bg_color = Color(col, 0.18) if owned else (Color(1, 1, 1, 0.07) if unlocked else Color(1, 1, 1, 0.03))
+	style.border_color = ACCENT if owned else (Color(col, 0.9) if unlocked else Color(1, 1, 1, 0.2))
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(6)
 	for s in ["normal", "disabled", "hover", "pressed", "focus"]:
@@ -148,45 +166,40 @@ func _card(n: Dictionary, ups: Dictionary, xp: int) -> Button:
 	if not b.disabled:
 		b.pressed.connect(func() -> void: _buy(id))
 
-	b.draw.connect(func() -> void:
-		var f := ThemeDB.fallback_font
-		var a := 1.0 if unlocked else 0.4
-		b.draw_string(f, Vector2(0, 20), str(n["label"]), HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 15, Color(1, 1, 1, a))
-		var icon := Rect2(Vector2(b.size.x * 0.5 - 30.0, 30.0), Vector2(60, 60))
-		b.draw_rect(icon, Color(col, 0.25 * a), true)
-		b.draw_rect(icon, Color(col, a), false, 2.0)
-		b.draw_string(f, icon.position + Vector2(0, 38), _glyph(str(n["stat"])), HORIZONTAL_ALIGNMENT_CENTER, icon.size.x, 22, Color(col, a))
-		# Level pips: the filled share of the bar is the node's progress.
-		var bar := Rect2(Vector2(12, 98), Vector2(b.size.x - 24.0, 8))
-		b.draw_rect(bar, Color(1, 1, 1, 0.14), true)
-		b.draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(lv) / float(mx), bar.size.y)), ACCENT if maxed else col, true)
-		b.draw_string(f, Vector2(0, 126), "%d/%d" % [lv, mx], HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 16, Color(1, 1, 1, a))
-		var foot := "MAX" if maxed else ("%d XP" % cost if unlocked else "LOCKED")
-		b.draw_string(f, Vector2(0, 144), foot, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 12, XP_COLOR if unlocked and not maxed else DIM))
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 6
+	box.offset_right = -6
+	box.offset_top = 4
+	box.offset_bottom = -4
+	box.add_theme_constant_override("separation", 0)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(box)
+	var name_l := _label(str(n["label"]), 13, Color(1, 1, 1, a))
+	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(name_l)
+	var eff := _label(str(n["desc"]), 11, Color(col, a))
+	eff.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	eff.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(eff)
+	var status := "OWNED" if owned else ("%d XP" % cost if unlocked else "LOCKED")
+	var st_l := _label(status, 11, ACCENT if owned else (XP_COLOR if unlocked else DIM))
+	st_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	st_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(st_l)
 	return b
 
 
-static func _glyph(stat: String) -> String:
-	match stat:
-		"damage": return "DMG"
-		"reload": return "RLD"
-		"accuracy": return "ACC"
-		"delay": return "SPD"
-		"range": return "RNG"
-		"mag": return "+1"
-	return "?"
-
-
-func _tooltip(n: Dictionary, ups: Dictionary, lv: int, maxed: bool, unlocked: bool, cost: int) -> String:
+func _tooltip(n: Dictionary, ups: Dictionary, owned: bool, unlocked: bool, cost: int) -> String:
 	var t := "%s\n%s" % [n["label"], n["desc"]]
-	if str(n["stat"]) != "mag":
-		var total := float(n["step"]) * lv * 100.0
-		t += "\nCurrently: %s%d%%" % ["-" if str(n["stat"]) in ["reload", "delay", "accuracy"] else "+", roundi(total)]
-	if maxed:
-		return t + "\nMaxed."
+	if owned:
+		return t + "\nOwned."
 	if not unlocked:
 		return t + "\nLocked. Needs: " + WeaponTree.missing(ups, _key, str(n["id"]))
-	return t + "\nNext level: %d XP" % cost
+	return t + "\nCost: %d XP" % cost
 
 
 func _buy(id: String) -> void:
@@ -194,7 +207,7 @@ func _buy(id: String) -> void:
 	if player == null or not "upgrades" in player:
 		return
 	var ups: Dictionary = player.get("upgrades")
-	var cost := int(WeaponTree.node(id)["cost"])
+	var cost := int(WeaponTree.node(_key, id)["cost"])
 	if int(player.get("xp")) < cost or not WeaponTree.buy(ups, _key, id):
 		return
 	player.set("xp", int(player.get("xp")) - cost)
@@ -209,12 +222,12 @@ func _close() -> void:
 
 ## A line with an arrowhead at `to`.
 static func _draw_arrow(ci: CanvasItem, from: Vector2, to: Vector2, col: Color) -> void:
-	var tip := to - Vector2(4, 0)
-	var start := from + Vector2(6, 0)
-	ci.draw_line(start, tip - Vector2(10, 0), col, 3.0, true)
+	var tip := to - Vector2(2, 0)
+	var start := from + Vector2(2, 0)
+	ci.draw_line(start, tip - Vector2(8, 0), col, 2.0, true)
 	var d := (tip - start).normalized()
 	var side := Vector2(-d.y, d.x)
-	ci.draw_colored_polygon(PackedVector2Array([tip, tip - d * 14.0 + side * 8.0, tip - d * 14.0 - side * 8.0]), col)
+	ci.draw_colored_polygon(PackedVector2Array([tip, tip - d * 10.0 + side * 6.0, tip - d * 10.0 - side * 6.0]), col)
 
 
 func _label(text: String, size: int, col: Color) -> Label:

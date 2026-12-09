@@ -1,0 +1,1298 @@
+{
+	"ambient": "f2e0c2",
+	"animals": [
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "orange",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"patrol": [],
+			"pos": [
+				600.0,
+				1000.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "brown",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"patrol": [],
+			"pos": [
+				1150.0,
+				1280.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "green",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"patrol": [],
+			"pos": [
+				1250.0,
+				500.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "orange",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"patrol": [],
+			"pos": [
+				800.0,
+				500.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "red",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"patrol": [],
+			"pos": [
+				1700.0,
+				1280.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "brown",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"patrol": [],
+			"pos": [
+				1850.0,
+				900.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "black",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"level": 0,
+			"patrol": [],
+			"pos": [
+				1380.0,
+				780.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "green",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"level": 0,
+			"patrol": [],
+			"pos": [
+				1450.0,
+				910.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "orange",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"level": 0,
+			"patrol": [],
+			"pos": [
+				1600.0,
+				930.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		},
+		{
+			"actions": 1,
+			"aggro": 2.0,
+			"color": "red",
+			"disposition": "hostile",
+			"dmg_max": 5,
+			"dmg_min": 3,
+			"facing": 0.0,
+			"hp": 8,
+			"level": 0,
+			"patrol": [],
+			"pos": [
+				1360.0,
+				950.0
+			],
+			"saddle": false,
+			"scale": 1.0,
+			"species": "snake",
+			"speed": 3,
+			"stay": false,
+			"xp": 4
+		}
+	],
+	"background": "sand",
+	"difficulty": 1,
+	"difficulty_desc": "",
+	"lights": [],
+	"npcs": [
+		{
+			"disposition": "friendly",
+			"head": 2,
+			"loot": "gold",
+			"name": "Old Pete",
+			"patrol": [],
+			"pos": [
+				860.0,
+				1060.0
+			],
+			"weapon": "none"
+		},
+		{
+			"disposition": "friendly",
+			"head": 4,
+			"loot": "food",
+			"name": "Miner Joe",
+			"patrol": [],
+			"pos": [
+				430.0,
+				740.0
+			],
+			"weapon": "none"
+		}
+	],
+	"openings": [
+		{
+			"kind": "door",
+			"pos": [
+				850.0,
+				1150.0
+			],
+			"rot": 0.0,
+			"thick": 12.0,
+			"width": 48.0
+		},
+		{
+			"kind": "window",
+			"pos": [
+				850.0,
+				900.0
+			],
+			"rot": 0.0,
+			"thick": 12.0,
+			"width": 64.0
+		},
+		{
+			"kind": "door",
+			"pos": [
+				1400.0,
+				1000.0
+			],
+			"rot": 0.0,
+			"thick": 12.0,
+			"width": 48.0
+		},
+		{
+			"kind": "window",
+			"pos": [
+				1550.0,
+				700.0
+			],
+			"rot": 0.0,
+			"thick": 12.0,
+			"width": 64.0
+		},
+		{
+			"kind": "door",
+			"pos": [
+				430.0,
+				860.0
+			],
+			"rot": 0.0,
+			"thick": 12.0,
+			"width": 48.0
+		}
+	],
+	"polygons": [
+		{
+			"points": [
+				[
+					1100.0,
+					200.0
+				],
+				[
+					1500.0,
+					180.0
+				],
+				[
+					1600.0,
+					400.0
+				],
+				[
+					1200.0,
+					450.0
+				]
+			],
+			"type": "sand_dune"
+		},
+		{
+			"points": [
+				[
+					100.0,
+					150.0
+				],
+				[
+					450.0,
+					120.0
+				],
+				[
+					520.0,
+					330.0
+				],
+				[
+					150.0,
+					380.0
+				]
+			],
+			"type": "sand_dune"
+		},
+		{
+			"points": [
+				[
+					1750.0,
+					120.0
+				],
+				[
+					2000.0,
+					140.0
+				],
+				[
+					1980.0,
+					420.0
+				],
+				[
+					1780.0,
+					380.0
+				]
+			],
+			"type": "sandstone"
+		},
+		{
+			"points": [
+				[
+					0.0,
+					1380.0
+				],
+				[
+					2048.0,
+					1340.0
+				],
+				[
+					2048.0,
+					1480.0
+				],
+				[
+					0.0,
+					1520.0
+				]
+			],
+			"type": "dirt"
+		},
+		{
+			"points": [
+				[
+					820.0,
+					1150.0
+				],
+				[
+					880.0,
+					1150.0
+				],
+				[
+					900.0,
+					1400.0
+				],
+				[
+					800.0,
+					1400.0
+				]
+			],
+			"type": "dirt"
+		},
+		{
+			"points": [
+				[
+					1370.0,
+					1000.0
+				],
+				[
+					1430.0,
+					1000.0
+				],
+				[
+					1450.0,
+					1360.0
+				],
+				[
+					1350.0,
+					1370.0
+				]
+			],
+			"type": "dirt"
+		},
+		{
+			"points": [
+				[
+					400.0,
+					860.0
+				],
+				[
+					460.0,
+					860.0
+				],
+				[
+					480.0,
+					1400.0
+				],
+				[
+					380.0,
+					1400.0
+				]
+			],
+			"type": "dirt"
+		},
+		{
+			"points": [
+				[
+					700.0,
+					900.0
+				],
+				[
+					1000.0,
+					900.0
+				],
+				[
+					1000.0,
+					1150.0
+				],
+				[
+					700.0,
+					1150.0
+				]
+			],
+			"type": "wood_planks_light"
+		},
+		{
+			"points": [
+				[
+					1300.0,
+					700.0
+				],
+				[
+					1650.0,
+					700.0
+				],
+				[
+					1650.0,
+					1000.0
+				],
+				[
+					1300.0,
+					1000.0
+				]
+			],
+			"type": "wood_planks_dark"
+		},
+		{
+			"points": [
+				[
+					300.0,
+					600.0
+				],
+				[
+					560.0,
+					600.0
+				],
+				[
+					560.0,
+					860.0
+				],
+				[
+					300.0,
+					860.0
+				]
+			],
+			"type": "wood"
+		},
+		{
+			"level": 0,
+			"points": [
+				[
+					1300.0,
+					700.0
+				],
+				[
+					1650.0,
+					700.0
+				],
+				[
+					1650.0,
+					1000.0
+				],
+				[
+					1300.0,
+					1000.0
+				]
+			],
+			"type": "dark"
+		},
+		{
+			"points": [
+				[
+					1850.0,
+					1340.0
+				],
+				[
+					2030.0,
+					1330.0
+				],
+				[
+					2030.0,
+					1490.0
+				],
+				[
+					1850.0,
+					1500.0
+				]
+			],
+			"type": "destination"
+		}
+	],
+	"props": [
+		{
+			"pos": [
+				850.0,
+				1000.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 101,
+			"type": "desk_papers"
+		},
+		{
+			"pos": [
+				850.0,
+				950.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 102,
+			"type": "chair"
+		},
+		{
+			"pos": [
+				780.0,
+				918.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 103,
+			"type": "bottle_cabinet"
+		},
+		{
+			"pos": [
+				940.0,
+				920.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 104,
+			"type": "book_shelf"
+		},
+		{
+			"pos": [
+				740.0,
+				1090.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 105,
+			"type": "bed"
+		},
+		{
+			"pos": [
+				940.0,
+				1100.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 106,
+			"type": "stool"
+		},
+		{
+			"loot": "gold",
+			"pos": [
+				965.0,
+				1125.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 107,
+			"type": "crate"
+		},
+		{
+			"pos": [
+				1400.0,
+				830.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 111,
+			"type": "table"
+		},
+		{
+			"pos": [
+				1400.0,
+				775.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 112,
+			"type": "chair"
+		},
+		{
+			"loot": "food",
+			"pos": [
+				1335.0,
+				735.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 113,
+			"type": "crate"
+		},
+		{
+			"pos": [
+				1625.0,
+				735.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 114,
+			"type": "barrel"
+		},
+		{
+			"pos": [
+				1625.0,
+				965.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 115,
+			"type": "crate_slat"
+		},
+		{
+			"pos": [
+				1330.0,
+				985.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 116,
+			"type": "torch"
+		},
+		{
+			"pos": [
+				340.0,
+				660.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 121,
+			"type": "bed"
+		},
+		{
+			"pos": [
+				420.0,
+				660.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 122,
+			"type": "bed_brown"
+		},
+		{
+			"pos": [
+				500.0,
+				660.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 123,
+			"type": "bed"
+		},
+		{
+			"pos": [
+				330.0,
+				800.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 124,
+			"type": "stool"
+		},
+		{
+			"loot": "gold",
+			"pos": [
+				525.0,
+				825.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 125,
+			"type": "trunk"
+		},
+		{
+			"level": 0,
+			"loot": "gold",
+			"pos": [
+				1335.0,
+				735.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 131,
+			"type": "crate"
+		},
+		{
+			"level": 0,
+			"loot": "water",
+			"pos": [
+				1625.0,
+				735.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 132,
+			"type": "barrel"
+		},
+		{
+			"level": 0,
+			"pos": [
+				1340.0,
+				960.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 133,
+			"type": "crate_slat"
+		},
+		{
+			"level": 0,
+			"pos": [
+				1625.0,
+				965.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 134,
+			"type": "barrel"
+		},
+		{
+			"level": 0,
+			"pos": [
+				1330.0,
+				730.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 135,
+			"type": "torch"
+		},
+		{
+			"level": 0,
+			"pos": [
+				1620.0,
+				730.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 136,
+			"type": "torch"
+		},
+		{
+			"level": 0,
+			"pos": [
+				1330.0,
+				975.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 137,
+			"type": "torch"
+		},
+		{
+			"level": 0,
+			"pos": [
+				1620.0,
+				975.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 138,
+			"type": "torch"
+		},
+		{
+			"loot": "pistol",
+			"pos": [
+				260.0,
+				1430.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 141,
+			"type": "weapon"
+		},
+		{
+			"pos": [
+				600.0,
+				1440.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 142,
+			"type": "xp",
+			"xp": 20
+		},
+		{
+			"pos": [
+				1650.0,
+				1250.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 143,
+			"type": "xp",
+			"xp": 20
+		},
+		{
+			"pos": [
+				150.0,
+				1250.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 151,
+			"type": "cactus"
+		},
+		{
+			"pos": [
+				560.0,
+				1250.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 152,
+			"type": "cactus"
+		},
+		{
+			"pos": [
+				1150.0,
+				1200.0
+			],
+			"rot": 0.0,
+			"scale": 1.1,
+			"seed": 153,
+			"type": "cactus"
+		},
+		{
+			"pos": [
+				1800.0,
+				1000.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 154,
+			"type": "cactus"
+		},
+		{
+			"pos": [
+				1850.0,
+				600.0
+			],
+			"rot": 0.0,
+			"scale": 1.2,
+			"seed": 155,
+			"type": "cactus"
+		},
+		{
+			"pos": [
+				250.0,
+				1000.0
+			],
+			"rot": 0.5,
+			"scale": 1.0,
+			"seed": 156,
+			"type": "rock"
+		},
+		{
+			"pos": [
+				620.0,
+				1180.0
+			],
+			"rot": 1.2,
+			"scale": 1.0,
+			"seed": 157,
+			"type": "rock"
+		},
+		{
+			"pos": [
+				1200.0,
+				600.0
+			],
+			"rot": 2.0,
+			"scale": 1.0,
+			"seed": 158,
+			"type": "rock"
+		},
+		{
+			"pos": [
+				1750.0,
+				1200.0
+			],
+			"rot": 0.3,
+			"scale": 1.0,
+			"seed": 159,
+			"type": "rock"
+		},
+		{
+			"pos": [
+				1850.0,
+				300.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 160,
+			"type": "boulder_tan"
+		},
+		{
+			"pos": [
+				1250.0,
+				300.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 161,
+			"type": "boulder_tan_cluster"
+		},
+		{
+			"pos": [
+				200.0,
+				250.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 162,
+			"type": "boulder_tan_slab"
+		},
+		{
+			"pos": [
+				1180.0,
+				1000.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 163,
+			"type": "boulder_tan"
+		},
+		{
+			"pos": [
+				1700.0,
+				700.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 164,
+			"type": "rubble"
+		},
+		{
+			"pos": [
+				1150.0,
+				1100.0
+			],
+			"rot": 0.4,
+			"scale": 1.0,
+			"seed": 165,
+			"type": "cart"
+		},
+		{
+			"pos": [
+				1750.0,
+				780.0
+			],
+			"rot": 1.57,
+			"scale": 1.0,
+			"seed": 166,
+			"type": "cart"
+		},
+		{
+			"pos": [
+				1700.0,
+				1050.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 167,
+			"type": "barrel"
+		},
+		{
+			"pos": [
+				1730.0,
+				1070.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 168,
+			"type": "barrel"
+		},
+		{
+			"pos": [
+				680.0,
+				1200.0
+			],
+			"rot": 0.2,
+			"scale": 1.0,
+			"seed": 169,
+			"type": "crate"
+		},
+		{
+			"loot": "food",
+			"pos": [
+				1250.0,
+				1050.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 170,
+			"type": "crate"
+		},
+		{
+			"pos": [
+				1000.0,
+				1300.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 171,
+			"type": "campfire"
+		},
+		{
+			"pos": [
+				1300.0,
+				1320.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 172,
+			"type": "lamppost"
+		},
+		{
+			"pos": [
+				600.0,
+				1360.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 173,
+			"type": "lamppost"
+		},
+		{
+			"pos": [
+				1090.0,
+				1250.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 174,
+			"type": "haybale"
+		},
+		{
+			"pos": [
+				1900.0,
+				1200.0
+			],
+			"rot": 0.0,
+			"scale": 1.0,
+			"seed": 175,
+			"type": "palm"
+		}
+	],
+	"roofs": [
+		{
+			"points": [
+				[
+					690.0,
+					890.0
+				],
+				[
+					1010.0,
+					890.0
+				],
+				[
+					1010.0,
+					1160.0
+				],
+				[
+					690.0,
+					1160.0
+				]
+			],
+			"type": "roof_shingle"
+		},
+		{
+			"points": [
+				[
+					1290.0,
+					690.0
+				],
+				[
+					1660.0,
+					690.0
+				],
+				[
+					1660.0,
+					1010.0
+				],
+				[
+					1290.0,
+					1010.0
+				]
+			],
+			"type": "roof_tile_brown"
+		},
+		{
+			"points": [
+				[
+					290.0,
+					590.0
+				],
+				[
+					570.0,
+					590.0
+				],
+				[
+					570.0,
+					870.0
+				],
+				[
+					290.0,
+					870.0
+				]
+			],
+			"type": "roof_thatch"
+		}
+	],
+	"size": [
+		2048.0,
+		1728.0
+	],
+	"spawn": [
+		200.0,
+		1450.0
+	],
+	"stairs": [
+		{
+			"depth": 80.0,
+			"level": 1,
+			"pos": [
+				1540.0,
+				850.0
+			],
+			"rot": 0.0,
+			"to": 0,
+			"width": 56.0
+		}
+	],
+	"theme": "desert",
+	"version": 2,
+	"walls": [
+		{
+			"closed": true,
+			"points": [
+				[
+					700.0,
+					900.0
+				],
+				[
+					1000.0,
+					900.0
+				],
+				[
+					1000.0,
+					1150.0
+				],
+				[
+					700.0,
+					1150.0
+				]
+			],
+			"style": "wall",
+			"width": 12.0
+		},
+		{
+			"closed": true,
+			"points": [
+				[
+					1300.0,
+					700.0
+				],
+				[
+					1650.0,
+					700.0
+				],
+				[
+					1650.0,
+					1000.0
+				],
+				[
+					1300.0,
+					1000.0
+				]
+			],
+			"style": "wall",
+			"width": 12.0
+		},
+		{
+			"closed": true,
+			"points": [
+				[
+					300.0,
+					600.0
+				],
+				[
+					560.0,
+					600.0
+				],
+				[
+					560.0,
+					860.0
+				],
+				[
+					300.0,
+					860.0
+				]
+			],
+			"style": "wall",
+			"width": 12.0
+		},
+		{
+			"closed": true,
+			"level": 0,
+			"points": [
+				[
+					1300.0,
+					700.0
+				],
+				[
+					1650.0,
+					700.0
+				],
+				[
+					1650.0,
+					1000.0
+				],
+				[
+					1300.0,
+					1000.0
+				]
+			],
+			"style": "wall",
+			"width": 12.0
+		}
+	]
+}

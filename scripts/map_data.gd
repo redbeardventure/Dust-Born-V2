@@ -11,7 +11,7 @@ extends RefCounted
 ##   npcs:     [{name, pos, weapon, loot, disposition, patrol: PackedVector2Array, bounty?: bool}]
 ##             (bounty only on hostile NPCs: killing every bounty wins the play-test)
 ##             guard?: bool, guard_dir?: float degrees (0 = east, 90 = south): stands and faces that way
-##   openings: [{kind: "door"|"batwing"|"window", pos, rot, width, thick}]   (sit in a wall; the wall is cut open there)
+##   openings: [{kind: "door"|"batwing"|"window"|"barred_window", pos, rot, width, thick}]   (sit in a wall; the wall is cut open there)
 ##   polygons of type "destination" are the map objective: coins?: int (purse needed to finish),
 ##             bounties?: bool (every bounty must be dead first). Walking into one completes the map.
 ##   polygons of a carpet type also carry rot?: float (radians), the angle its pattern is turned,
@@ -198,7 +198,7 @@ static var THEMES: Dictionary = {
 		"background": "grass",
 		"ambient": Color(0.62, 0.64, 0.72),
 		"terrain": ["grass", "grass_dark", "dirt", "stone", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "wood_braced", "wood_vertical", "canvas_red", "dark", "carpet", "water", "shadow", "moss", "blood"],
-		"props": ["weapon", "xp", "chimney_smoke", "chimney_stone", "chimney_metal", "tree", "bush", "rock", "boulder_tan", "boulder_tan_slab", "boulder_tan_cluster", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "barrel", "crate", "table", "round_table", "well", "torch", "fireplace",
+		"props": ["weapon", "xp", "away_point", "dynamite", "chimney_smoke", "chimney_stone", "chimney_metal", "tree", "bush", "rock", "boulder_tan", "boulder_tan_slab", "boulder_tan_cluster", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "barrel", "crate", "table", "round_table", "well", "torch", "fireplace",
 				"grave_headstone", "grave_cross_stone", "grave_cross_wood", "grave_fresh", "grave_hole"],
 	},
 	"train": {
@@ -206,14 +206,14 @@ static var THEMES: Dictionary = {
 		"background": "rail_dirt",
 		"ambient": Color(0.84, 0.82, 0.82),
 		"terrain": ["rail_dirt", "gravel", "grass", "grass_dark", "cliff", "river", "train_wood", "wood_planks_dark", "wood_deck", "wood_braced", "train_black", "train_blue", "train_red", "steel", "shadow", "blood"],
-		"props": ["weapon", "xp", "locomotive", "coal_car", "smoke", "wisp_smoke", "bench", "window", "crate", "barrel", "torch", "tree", "bush", "rock"],
+		"props": ["weapon", "xp", "away_point", "dynamite", "locomotive", "coal_car", "smoke", "wisp_smoke", "bench", "window", "crate", "barrel", "torch", "tree", "bush", "rock"],
 	},
 	"desert": {
 		"label": "Desert ruins",
 		"background": "sand",
 		"ambient": Color(0.95, 0.88, 0.76),
 		"terrain": ["sand", "sand_dune", "sandstone", "ruin_tile", "oasis", "stone", "dark", "wood_planks_light", "driftwood", "canvas_red", "shadow"],
-		"props": ["weapon", "xp", "cactus", "palm", "pillar", "broken_pillar", "rubble", "rock", "boulder_tan", "boulder_tan_slab", "boulder_tan_cluster", "crate", "barrel", "table", "round_table", "torch"],
+		"props": ["weapon", "xp", "away_point", "dynamite", "cactus", "palm", "pillar", "broken_pillar", "rubble", "rock", "boulder_tan", "boulder_tan_slab", "boulder_tan_cluster", "crate", "barrel", "table", "round_table", "torch"],
 		"scatter": ["cactus", "rock", "rubble"],
 	},
 	"snow": {
@@ -221,7 +221,7 @@ static var THEMES: Dictionary = {
 		"background": "snow",
 		"ambient": Color(0.72, 0.8, 0.95),
 		"terrain": ["snow", "snow_deep", "ice", "frozen_dirt", "icy_water", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "stone", "shadow"],
-		"props": ["weapon", "xp", "pine", "snowdrift", "campfire", "stump", "rock", "crate", "barrel", "table", "round_table", "torch"],
+		"props": ["weapon", "xp", "away_point", "dynamite", "pine", "snowdrift", "campfire", "stump", "rock", "crate", "barrel", "table", "round_table", "torch"],
 		"scatter": ["pine", "rock", "snowdrift"],
 	},
 	"town": {
@@ -229,7 +229,7 @@ static var THEMES: Dictionary = {
 		"background": "grass",
 		"ambient": Color(0.86, 0.86, 0.9),
 		"terrain": ["grass", "grass_dark", "dirt", "cobble", "plaza", "wood", "wood_planks_dark", "wood_worn", "wood_planks_light", "wood_deck", "wood_braced", "wood_vertical", "dock_weathered", "dock_vertical", "canvas_red", "stone", "carpet", "water", "shadow"],
-		"props": ["weapon", "xp", "chimney_smoke", "chimney_stone", "chimney_metal", "stall", "fountain", "lamppost", "cart", "haybale", "hay_pile", "well", "tree", "bush", "barrel", "crate", "table", "round_table", "torch", "fireplace", "rock",
+		"props": ["weapon", "xp", "away_point", "dynamite", "chimney_smoke", "chimney_stone", "chimney_metal", "stall", "fountain", "lamppost", "cart", "haybale", "hay_pile", "well", "tree", "bush", "barrel", "crate", "table", "round_table", "torch", "fireplace", "rock",
 				"grave_headstone", "grave_cross_stone", "grave_cross_wood", "grave_fresh", "grave_hole"],
 		"scatter": ["tree", "rock", "bush"],
 	},
@@ -238,7 +238,7 @@ static var THEMES: Dictionary = {
 		"background": "ocean",
 		"ambient": Color(0.82, 0.86, 0.95),
 		"terrain": ["ocean", "lagoon", "sand", "cliff", "stone", "plaza", "wood", "dark", "sewer", "deck_ship", "dock_weathered", "dock_vertical", "driftwood", "wood_vertical", "canvas_red", "shadow"],
-		"props": ["weapon", "xp", "palm", "rock", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "crate", "barrel", "table", "round_table", "lamppost", "torch", "bush"],
+		"props": ["weapon", "xp", "away_point", "dynamite", "palm", "rock", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "crate", "barrel", "table", "round_table", "lamppost", "torch", "bush"],
 		"scatter": ["rock", "palm"],
 	},
 	"swamp": {
@@ -246,7 +246,7 @@ static var THEMES: Dictionary = {
 		"background": "mud",
 		"ambient": Color(0.56, 0.68, 0.62),
 		"terrain": ["mud", "swamp_grass", "bog", "algae", "mist", "moss", "wood", "wood_planks_dark", "wood_worn", "wood_deck", "dock_weathered", "dock_vertical", "driftwood", "dirt", "shadow", "blood"],
-		"props": ["weapon", "xp", "dead_tree", "reeds", "lilypad", "mushroom", "stump", "rock", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "bush", "crate", "barrel", "torch"],
+		"props": ["weapon", "xp", "away_point", "dynamite", "dead_tree", "reeds", "lilypad", "mushroom", "stump", "rock", "boulder_tan_water", "boulder_tan_water_slab", "boulder_tan_water_cluster", "bush", "crate", "barrel", "torch"],
 		"scatter": ["dead_tree", "stump", "reeds"],
 	},
 	# A wagon is built from parts: a "Wagon: floor boards" polygon for the bed, "Wagon side boards"
@@ -256,7 +256,7 @@ static var THEMES: Dictionary = {
 		"background": "trail_dust",
 		"ambient": Color(0.9, 0.86, 0.8),
 		"terrain": ["trail_dust", "wagon_ruts", "grass", "grass_dark", "dirt", "mud", "wagon_boards", "wood_planks_dark", "wood_worn", "wagon_rug", "carpet", "canvas_red", "water", "shadow"],
-		"props": ["weapon", "xp", "wagon_wheel", "wagon_hitch", "wagon_seat", "trunk", "bedroll", "sacks", "wagon_lantern", "barrel", "crate", "campfire", "haybale", "hay_pile", "stump", "rock", "bush", "tree"],
+		"props": ["weapon", "xp", "away_point", "dynamite", "wagon_wheel", "wagon_hitch", "wagon_seat", "trunk", "bedroll", "sacks", "wagon_lantern", "barrel", "crate", "campfire", "haybale", "hay_pile", "stump", "rock", "bush", "tree"],
 		"scatter": ["tree", "rock", "bush"],
 	},
 	# Raided village: scorched ground, glowing embers, fires on and around the buildings. Pair the
@@ -266,7 +266,7 @@ static var THEMES: Dictionary = {
 		"background": "burnt_grass",
 		"ambient": Color(0.62, 0.52, 0.5),
 		"terrain": ["burnt_grass", "scorched_earth", "ash", "embers_ground", "lava_cracks", "dirt", "grass_dark", "charred_planks", "burning_planks", "scorched_stone", "wood", "wood_worn", "wood_planks_dark", "stone", "cobble", "shadow", "blood"],
-		"props": ["weapon", "xp", "building_fire", "small_fire", "burning_barrel", "charred_beams", "burnt_tree", "rubble", "smoke", "wisp_smoke", "barrel", "crate", "cart", "haybale", "hay_pile", "well", "table", "round_table", "torch", "rock", "bush",
+		"props": ["weapon", "xp", "away_point", "dynamite", "building_fire", "small_fire", "burning_barrel", "charred_beams", "burnt_tree", "rubble", "smoke", "wisp_smoke", "barrel", "crate", "cart", "haybale", "hay_pile", "well", "table", "round_table", "torch", "rock", "bush",
 				"grave_cross_wood", "grave_fresh", "grave_hole"],
 		"scatter": ["burnt_tree", "rubble", "small_fire"],
 	},
@@ -369,6 +369,9 @@ static var PROPS: Dictionary = {
 	"end_table": {"defence": 0.25, "low": true, "see_through": true, "label": "End table", "radius": 17.0, "solid": 13.0},
 	"candle": {"label": "Candle", "radius": 5.0, "solid": 0.0},
 	"bottle": {"label": "Bottle", "radius": 7.0, "solid": 0.0},
+	# A stick of dynamite lying on the ground. In play-test E picks it up (see Player.add_dynamite);
+	# thrown, it bounces once and then explodes.
+	"dynamite": {"label": "Dynamite", "radius": 9.0, "solid": 0.0, "no_shadow": true},
 	"cup": {"label": "Cup", "radius": 6.0, "solid": 0.0},
 	"plate": {"label": "Plate", "radius": 9.0, "solid": 0.0},
 	# Round tavern stools seen from above: bare wood, or a leather cushion on a wooden rim.
@@ -388,6 +391,12 @@ static var PROPS: Dictionary = {
 	"weapon": {"label": "Weapon pickup", "radius": 16.0, "solid": 0.0},
 	# XP lying on the ground; the amount is the prop's "xp" value (set in the editor).
 	"xp": {"label": "XP pickup", "radius": 12.0, "solid": 0.0, "no_shadow": true},
+	# A key lying on the ground. In play-test the Pickup button / E takes it; each key opens one
+	# locked door, crate or chest.
+	"key": {"label": "Key", "radius": 12.0, "solid": 0.0, "no_shadow": true},
+	# A 2-tile wide light purple circle. In play-test, stepping into it saves the spot: the player
+	# respawns there when knocked out (see PropNode.make_away_point / Player.set_respawn_point).
+	"away_point": {"label": "Away Point", "radius": 32.0, "solid": 0.0, "no_shadow": true},
 	# desert
 	"cactus": {"label": "Cactus", "radius": 24.0, "solid": 10.0},
 	"palm": {"defence": 0.25, "label": "Palm tree", "radius": 64.0, "solid": 8.0, "fade": true},
@@ -562,6 +571,7 @@ const OPENING_KINDS := {
 	"door": ["Door", 48.0],
 	"batwing": ["Batwing", 56.0],
 	"window": ["Window", 64.0],
+	"barred_window": ["Barred Window", 64.0],
 }
 
 
@@ -696,7 +706,10 @@ static func carpet_type_label(key: String) -> String:
 
 static func theme_props(theme: String) -> Array:
 	if THEMES.has(theme):
-		return THEMES[theme]["props"]
+		var list: Array = (THEMES[theme]["props"] as Array).duplicate()
+		if not list.has("key"):
+			list.append("key")  # every theme can hide a key for a locked door
+		return list
 	return PROPS.keys()
 
 
@@ -708,6 +721,8 @@ static func empty(theme: String = "fantasy") -> Dictionary:
 		"size": DEFAULT_SIZE,
 		"ambient": THEMES[theme]["ambient"],
 		"background": THEMES[theme]["background"],
+		"difficulty": 1,
+		"difficulty_desc": "",
 		"spawn": DEFAULT_SIZE * 0.5,
 		"polygons": [],
 		"walls": [],
@@ -1238,6 +1253,8 @@ static func to_dict(d: Dictionary) -> Dictionary:
 		"size": [size.x, size.y],
 		"ambient": ambient.to_html(false),
 		"background": d["background"],
+		"difficulty": clampi(int(d.get("difficulty", 1)), 1, 10),
+		"difficulty_desc": str(d.get("difficulty_desc", "")),
 		"spawn": [spawn.x, spawn.y],
 		"polygons": [],
 		"walls": [],
@@ -1334,6 +1351,8 @@ static func to_dict(d: Dictionary) -> Dictionary:
 		var oo := {"kind": o["kind"], "pos": [snappedf(op.x, 0.01), snappedf(op.y, 0.01)], "rot": snappedf(float(o["rot"]), 0.0001), "width": o["width"], "thick": o["thick"]}
 		if bool(o.get("flip", false)):
 			oo["flip"] = true  # door hinged at the other end; only written when set
+		if bool(o.get("locked", false)):
+			oo["locked"] = true  # door needs a key (or dynamite); only written when set
 		out["openings"].append(oo)
 	for s in d.get("stairs", []):
 		var sp: Vector2 = s["pos"]
@@ -1379,6 +1398,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 	d["size"] = _v2(j.get("size"), DEFAULT_SIZE)
 	d["ambient"] = Color(str(j.get("ambient", "9fa3b8")))
 	d["background"] = str(j.get("background", "grass"))
+	d["difficulty"] = clampi(int(j.get("difficulty", 1)), 1, 10)
+	d["difficulty_desc"] = str(j.get("difficulty_desc", ""))
 	d["spawn"] = _v2(j.get("spawn"), d["size"] * 0.5)
 	for p in j.get("polygons", []):
 		d["polygons"].append(new_poly(str(p.get("type", "grass")), _unpack(p.get("points", []))))
@@ -1474,6 +1495,8 @@ static func from_dict(j: Dictionary) -> Dictionary:
 		d["openings"].append(new_opening(kind, _v2(o.get("pos"), Vector2.ZERO), float(o.get("rot", 0.0)), float(o.get("width", OPENING_KINDS[kind][1])), float(o.get("thick", 12.0))))
 		if bool(o.get("flip", false)):
 			d["openings"][d["openings"].size() - 1]["flip"] = true
+		if bool(o.get("locked", false)) and kind == "door":
+			d["openings"][d["openings"].size() - 1]["locked"] = true
 	for s in j.get("stairs", []):
 		var from_l := clampi(int(s.get("level", LEVEL_GROUND)), LEVEL_BASEMENT, LEVEL_UPPER)
 		var to_l := clampi(int(s.get("to", LEVEL_UPPER)), LEVEL_BASEMENT, LEVEL_UPPER)
